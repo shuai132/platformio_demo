@@ -5,14 +5,16 @@
 namespace {
 
 constexpr int kPowerHoldPin = 4;
-constexpr int kOffscreenMargin = 32;
-constexpr uint32_t kFrameIntervalMs = 33;
+constexpr int kFloorHeight = 12;
+constexpr uint32_t kFrameIntervalUs = 16667;
 constexpr float kFullTurn = 6.2831853f;
+constexpr uint8_t kDither[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 
 TFT_eSPI display;
 TFT_eSprite frame(&display);
+uint16_t waterPattern[TFT_WIDTH - kFloorHeight][4];
+uint32_t animationStart;
 uint32_t lastFrame;
-uint32_t animationTime;
 bool frameReady;
 
 struct Fish {
@@ -31,21 +33,39 @@ Fish fish[] = {
     {209, 78, 11, 1, 30, 3.6f, 0xFF1C, 0xEC71}, {58, 87, 7, 1, 24, 4.8f, 0xA77F, 0x5BDF},  {141, 101, 8, -1, 22, 5.4f, 0xB7EB, 0x46CA},
 };
 
+void prepareWaterPattern() {
+  const int floor = frame.height() - kFloorHeight;
+  for (int y = 0; y < floor; ++y) {
+    // Offset RGB565 rounding across adjacent pixels to soften horizontal bands.
+    for (int x = 0; x < 4; ++x) {
+      const int threshold = kDither[y % 4][x];
+      const uint16_t color = display.color565(6 + threshold / 2, 85 - 56 * y / floor + threshold / 4, 119 - 63 * y / floor + threshold / 2);
+      // TFT_eSprite stores 16-bit pixels in SPI byte order.
+      waterPattern[y][x] = static_cast<uint16_t>((color << 8) | (color >> 8));
+    }
+  }
+}
+
 void drawWater(uint32_t now) {
   const int width = frame.width();
   const int height = frame.height();
-  const int floor = height - 12;
+  const int floor = height - kFloorHeight;
 
+  auto* row = static_cast<uint16_t*>(frame.getPointer());
   for (int y = 0; y < floor; ++y) {
-    const auto color = display.color565(6, 85 - 56 * y / floor, 119 - 63 * y / floor);
-    frame.drawFastHLine(0, y, width, color);
+    for (int x = 0; x < width; ++x) {
+      row[x] = waterPattern[y][x % 4];
+    }
+    row += width;
   }
 
   for (int i = 0; i < 9; ++i) {
+    const int radius = 1 + i % 3;
     const uint32_t rise = now / (44 + 5 * (i % 3));
-    const int y = floor - (rise + i * 31u) % floor;
-    const int x = (17 + i * 53) % width + (y / 4 + i) % 5;
-    frame.drawCircle(x, y, 1 + i % 3, 0x5DBC);
+    const int travel = floor + 2 * (radius + 1) + 1;
+    const int y = floor + radius + 1 - static_cast<int>((rise + i * 31u) % travel);
+    const int x = (17 + i * 53) % width + static_cast<int>(lroundf(2 * sinf(y * 0.12f + i)));
+    frame.drawCircle(x, y, radius, 0x5DBC);
   }
 
   frame.fillRect(0, floor, width, height - floor, 0x194A);
@@ -65,17 +85,17 @@ void swim(Fish& swimmer, float seconds) {
   swimmer.x += swimmer.direction * swimmer.speed * seconds;
   swimmer.phase = fmodf(swimmer.phase + 4 * seconds, kFullTurn);
 
-  const int right = frame.width() + kOffscreenMargin;
-  if (swimmer.x > right) {
-    swimmer.x = -kOffscreenMargin;
-  } else if (swimmer.x < -kOffscreenMargin) {
-    swimmer.x = right;
+  const int width = frame.width();
+  if (swimmer.x < 0 || swimmer.x >= width) {
+    swimmer.x = fmodf(swimmer.x, width);
+    if (swimmer.x < 0) {
+      swimmer.x += width;
+    }
   }
 }
 
-void drawFish(const Fish& swimmer) {
-  const int x = static_cast<int>(swimmer.x);
-  const int y = swimmer.depth + static_cast<int>(4 * sinf(swimmer.phase));
+void drawFish(const Fish& swimmer, int x) {
+  const int y = swimmer.depth + static_cast<int>(lroundf(4 * sinf(swimmer.phase)));
   const int r = swimmer.radius;
   const int front = swimmer.direction;
   const int tail = x - front * (2 * r + static_cast<int>(2 * sinf(3 * swimmer.phase)));
@@ -94,7 +114,14 @@ void drawFrame(uint32_t now, float seconds) {
   drawWater(now);
   for (Fish& swimmer : fish) {
     swim(swimmer, seconds);
-    drawFish(swimmer);
+    const int x = static_cast<int>(lroundf(swimmer.x));
+    const int reach = 2 * swimmer.radius + 2;
+    drawFish(swimmer, x);
+    if (x < reach) {
+      drawFish(swimmer, x + frame.width());
+    } else if (x + reach >= frame.width()) {
+      drawFish(swimmer, x - frame.width());
+    }
   }
   frame.pushSprite(0, 0);
 }
@@ -111,7 +138,9 @@ void setup() {
   display.setRotation(1);
   frameReady = frame.createSprite(display.width(), display.height()) != nullptr;
   if (frameReady) {
-    lastFrame = millis();
+    prepareWaterPattern();
+    animationStart = millis();
+    lastFrame = micros();
     drawFrame(0, 0);
     Serial.println("Aquarium ready");
   } else {
@@ -123,12 +152,11 @@ void setup() {
 }
 
 void loop() {
-  const uint32_t now = millis();
+  const uint32_t now = micros();
   const uint32_t elapsed = now - lastFrame;
-  if (frameReady && elapsed >= kFrameIntervalMs) {
+  if (frameReady && elapsed >= kFrameIntervalUs) {
     lastFrame = now;
-    animationTime += elapsed;
-    drawFrame(animationTime, elapsed / 1000.0f);
+    drawFrame(millis() - animationStart, elapsed / 1000000.0f);
   }
   delay(1);
 }
