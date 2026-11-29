@@ -18,6 +18,8 @@ constexpr uint8_t kImuPower = 0x6B;
 constexpr uint8_t kImuAccelConfig = 0x1C;
 constexpr uint8_t kImuAccelX = 0x3B;
 constexpr int kFloorHeight = 12;
+constexpr int kVisitorMargin = 87;
+constexpr float kVisitorSpeed = 26;
 constexpr uint32_t kFrameIntervalUs = 16667;
 constexpr float kFullTurn = 6.2831853f;
 constexpr uint8_t kDither[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
@@ -58,24 +60,40 @@ struct Fish {
   uint16_t body;
   uint16_t fin;
   float y;
+  bool avoiding;
+  float biteCooldown;
 };
 
 Fish fish[] = {
-    {26, 24, 9, 1, 31, 0.0f, 0xFEA4, 0xEB42, 24},   {80, 54, 8, -1, 26, 1.2f, 0x8F3C, 0x3477, 54}, {159, 39, 10, -1, 38, 2.4f, 0xFD53, 0xCA4C, 39},
-    {209, 78, 11, 1, 30, 3.6f, 0xFF1C, 0xEC71, 78}, {58, 87, 7, 1, 24, 4.8f, 0xA77F, 0x5BDF, 87},  {141, 101, 8, -1, 22, 5.4f, 0xB7EB, 0x46CA, 101},
+    {26, 24, 9, 1, 31, 0.0f, 0xFEA4, 0xEB42, 24, false, 0},    {80, 54, 8, -1, 26, 1.2f, 0x8F3C, 0x3477, 54, false, 0},
+    {159, 39, 10, -1, 38, 2.4f, 0xFD53, 0xCA4C, 39, false, 0}, {209, 78, 11, 1, 30, 3.6f, 0xFF1C, 0xEC71, 78, false, 0},
+    {58, 87, 7, 1, 24, 4.8f, 0xA77F, 0x5BDF, 87, false, 0},    {141, 101, 8, -1, 22, 5.4f, 0xB7EB, 0x46CA, 101, false, 0},
 };
+
+struct Visitor {
+  float x;
+  float phase;
+  float wait;
+  int depth;
+  int direction;
+  bool active;
+};
+Visitor visitor{0, 0, 8, 62, 1, false};
 
 struct Food {
   float x;
   float y;
   float drift;
   float sinkSpeed;
+  float age;
   float biteTime;
   bool active;
 };
 
 Food pellets[18];
-constexpr float kBiteDuration = 0.38f;
+constexpr float kFoodFloatTime = 1.8f;
+constexpr float kBiteDuration = 0.62f;
+constexpr float kBiteCooldown = 1.1f;
 
 bool readImu(uint8_t reg, uint8_t count) {
   Wire.beginTransmission(kImuAddress);
@@ -121,7 +139,7 @@ void scatterFood(int count) {
   for (Food& pellet : pellets) {
     if (!pellet.active && pellet.biteTime <= 0) {
       const float offset = count == 1 ? 0 : (2.0f * dropped / (count - 1) - 1) * 60 + random(-8, 9);
-      pellet = {center + offset, static_cast<float>(random(10, 20)), offset * 0.35f, static_cast<float>(random(15, 25)), 0, true};
+      pellet = {center + offset, static_cast<float>(random(10, 18)), offset * 0.35f, static_cast<float>(random(13, 20)), 0, 0, true};
       if (++dropped == count) {
         return;
       }
@@ -166,6 +184,7 @@ void moveFood(float seconds) {
   const float tilt = constrain(gravity.y, -1.0f, 1.0f);
   for (Food& pellet : pellets) {
     if (pellet.active) {
+      pellet.age += seconds;
       pellet.x = constrain(pellet.x + (tilt * 92 + pellet.drift) * seconds, 5.0f, frame.width() - 6.0f);
       pellet.drift *= 1 - fminf(1, seconds * 2);
       pellet.y += pellet.sinkSpeed * seconds;
@@ -258,7 +277,80 @@ void drawJellyfish(uint32_t now) {
   }
 }
 
-void swim(Fish& swimmer, float seconds) {
+void moveVisitor(float seconds) {
+  const int width = frame.width();
+  if (!visitor.active) {
+    visitor.wait -= seconds;
+    if (visitor.wait <= 0) {
+      const int direction = random(0, 2) == 0 ? -1 : 1;
+      const int start = direction > 0 ? -kVisitorMargin : width + kVisitorMargin;
+      visitor = {static_cast<float>(start), 0, 0, static_cast<int>(random(53, 71)), direction, true};
+    }
+    return;
+  }
+
+  visitor.x += visitor.direction * kVisitorSpeed * seconds;
+  visitor.phase = fmodf(visitor.phase + 2.7f * seconds, kFullTurn);
+  if (visitor.x < -kVisitorMargin || visitor.x > width + kVisitorMargin) {
+    visitor.active = false;
+    visitor.wait = random(19, 33);
+  }
+}
+
+void drawVisitor() {
+  const int x = lroundf(visitor.x);
+  const int y = visitor.depth + lroundf(4 * sinf(visitor.phase));
+  const int front = visitor.direction;
+  const int tail = x - front * (53 + lroundf(3 * sinf(2 * visitor.phase)));
+  const uint16_t shadow = nightMode ? 0x0886 : 0x1B0F;
+  const uint16_t body = nightMode ? 0x118A : 0x2C14;
+  const uint16_t highlight = nightMode ? 0x1A2D : 0x4DD8;
+  const uint16_t glint = nightMode ? 0x3B52 : 0x9EBC;
+
+  for (int i = 0; i < 4; ++i) {
+    const int wakeX = x - front * (58 + i * 8);
+    const int wakeY = y - i * 3 + lroundf(3 * sinf(visitor.phase + i));
+    frame.drawCircle(wakeX, wakeY, 1 + i / 2, highlight);
+  }
+  frame.fillTriangle(x - front * 17, y, tail, y - 15, tail + front * 9, y + 1, shadow);
+  frame.fillTriangle(x - front * 17, y, tail + front * 9, y + 1, tail, y + 15, shadow);
+  frame.fillTriangle(x - front * 17, y - 5, x - front * 9, y - 24, x + front * 10, y - 6, shadow);
+  frame.fillTriangle(x - front * 11, y + 8, x - front * 14, y + 20, x + front * 9, y + 8, shadow);
+  frame.fillEllipse(x, y, 29, 15, shadow);
+  frame.fillEllipse(x + front * 2, y - 2, 26, 12, body);
+  frame.drawFastHLine(x - 11, y - 8, 25, highlight);
+  frame.fillTriangle(x + front * 1, y + 1, x + front * 8, y + 2, x - front * 10, y + 11, shadow);
+  const int eye = x + front * 17;
+  frame.fillCircle(eye, y - 3, 3, highlight);
+  frame.fillCircle(eye + front, y - 3, 2, shadow);
+  frame.drawPixel(eye + front, y - 4, glint);
+}
+
+bool avoidVisitor(Fish& swimmer, float seconds) {
+  const float dx = swimmer.x - visitor.x;
+  if (!visitor.active || fabsf(dx) > 91) {
+    swimmer.avoiding = false;
+  }
+  if (!swimmer.avoiding && visitor.active && visitor.x >= -28 && visitor.x <= frame.width() + 28 && fabsf(dx) < 70 &&
+      fabsf(swimmer.y - visitor.depth) < 34) {
+    swimmer.avoiding = true;
+    swimmer.direction = dx < 0 ? -1 : 1;
+  }
+  if (!swimmer.avoiding) {
+    return false;
+  }
+
+  const int clearance = 29 + swimmer.depth % 10;
+  const float safeDepth = swimmer.depth < visitor.depth ? visitor.depth - clearance : visitor.depth + clearance;
+  swimmer.x += swimmer.direction * (swimmer.speed + 24) * seconds;
+  swimmer.y += (safeDepth - swimmer.y) * fminf(1, seconds * 3.5f);
+  return true;
+}
+
+bool chaseFood(Fish& swimmer, float seconds) {
+  if (swimmer.biteCooldown > 0) {
+    return false;
+  }
   const int width = frame.width();
   Food* target = nullptr;
   float nearestDistanceSquared = INFINITY;
@@ -284,25 +376,38 @@ void swim(Fish& swimmer, float seconds) {
     }
   }
 
-  swimmer.phase = fmodf(swimmer.phase + (target ? 10 : 4) * seconds, kFullTurn);
-  if (target) {
-    const float distance = sqrtf(nearestDistanceSquared);
-    if (fabsf(targetDx) > 2) {
-      swimmer.direction = targetDx > 0 ? 1 : -1;
-    }
-    if (distance <= swimmer.radius + 2) {
+  if (!target) {
+    return false;
+  }
+
+  const float distance = sqrtf(nearestDistanceSquared);
+  if (fabsf(targetDx) > 2) {
+    swimmer.direction = targetDx > 0 ? 1 : -1;
+  }
+  if (distance <= swimmer.radius + 3) {
+    if (target->age >= kFoodFloatTime) {
       target->biteTime = kBiteDuration;
       target->active = false;
-    } else {
-      const float step = fminf(distance, (swimmer.speed + 40) * seconds);
-      swimmer.x += targetDx / distance * step;
-      swimmer.y += targetDy / distance * step;
+      swimmer.biteCooldown = kBiteCooldown;
     }
   } else {
+    const float step = fminf(distance - swimmer.radius - 2, (swimmer.speed + 20) * seconds);
+    swimmer.x += targetDx / distance * step;
+    swimmer.y += targetDy / distance * step;
+  }
+  return true;
+}
+
+void swim(Fish& swimmer, float seconds) {
+  swimmer.biteCooldown = fmaxf(0, swimmer.biteCooldown - seconds);
+  const bool alert = avoidVisitor(swimmer, seconds) || chaseFood(swimmer, seconds);
+  swimmer.phase = fmodf(swimmer.phase + (alert ? 9 : 4) * seconds, kFullTurn);
+  if (!alert) {
     swimmer.x += swimmer.direction * swimmer.speed * seconds;
     swimmer.y += (swimmer.depth - swimmer.y) * fminf(1, seconds * 1.8f);
   }
 
+  const int width = frame.width();
   if (swimmer.x < 0 || swimmer.x >= width) {
     swimmer.x = fmodf(swimmer.x, width);
     if (swimmer.x < 0) {
@@ -330,8 +435,26 @@ void drawFish(const Fish& swimmer, int x) {
   }
 }
 
+void drawFood() {
+  for (const Food& pellet : pellets) {
+    if (pellet.active) {
+      const int x = lroundf(pellet.x);
+      const int y = lroundf(pellet.y);
+      frame.fillCircle(x, y, 2, 0xFCE6);
+      frame.drawPixel(x - 1, y - 1, TFT_YELLOW);
+    } else if (pellet.biteTime > 0) {
+      const int radius = 3 + static_cast<int>((kBiteDuration - pellet.biteTime) * 24);
+      frame.drawCircle(lroundf(pellet.x), lroundf(pellet.y), radius, 0xFFE7);
+    }
+  }
+}
+
 void drawFrame(uint32_t now, float seconds) {
   drawWater(now);
+  moveVisitor(seconds);
+  if (visitor.active) {
+    drawVisitor();
+  }
   if (nightMode) {
     drawJellyfish(now);
   }
@@ -347,17 +470,7 @@ void drawFrame(uint32_t now, float seconds) {
       drawFish(swimmer, x - frame.width());
     }
   }
-  for (const Food& pellet : pellets) {
-    if (pellet.active) {
-      const int x = lroundf(pellet.x);
-      const int y = lroundf(pellet.y);
-      frame.fillCircle(x, y, 2, 0xFCE6);
-      frame.drawPixel(x - 1, y - 1, TFT_YELLOW);
-    } else if (pellet.biteTime > 0) {
-      const int radius = 3 + static_cast<int>((kBiteDuration - pellet.biteTime) * 24);
-      frame.drawCircle(lroundf(pellet.x), lroundf(pellet.y), radius, 0xFFE7);
-    }
-  }
+  drawFood();
   frame.pushSprite(0, 0);
 }
 
