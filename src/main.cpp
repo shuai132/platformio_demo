@@ -7,14 +7,16 @@ namespace {
 
 constexpr int kPowerHoldPin = 4;
 constexpr int kFeedButtonPin = 37;
+constexpr int kNightButtonPin = 39;
 constexpr uint32_t kButtonDebounceMs = 25;
+constexpr uint32_t kShakeCooldownMs = 700;
 constexpr int kImuSdaPin = 21;
 constexpr int kImuSclPin = 22;
 constexpr uint8_t kImuAddress = 0x68;
 constexpr uint8_t kImuWhoAmI = 0x75;
 constexpr uint8_t kImuPower = 0x6B;
 constexpr uint8_t kImuAccelConfig = 0x1C;
-constexpr uint8_t kImuAccelY = 0x3D;
+constexpr uint8_t kImuAccelX = 0x3B;
 constexpr int kFloorHeight = 12;
 constexpr uint32_t kFrameIntervalUs = 16667;
 constexpr float kFullTurn = 6.2831853f;
@@ -27,10 +29,24 @@ uint32_t animationStart;
 uint32_t lastFrame;
 bool frameReady;
 bool imuReady;
-float tilt;
-bool buttonRaw;
-bool buttonPressed;
-uint32_t buttonChangedAt;
+bool nightMode;
+bool gravityReady;
+bool shakeArmed = true;
+uint32_t lastShake;
+struct Acceleration {
+  float x;
+  float y;
+  float z;
+};
+Acceleration gravity;
+
+struct Button {
+  bool raw;
+  bool pressed;
+  uint32_t changedAt;
+};
+Button feedButton;
+Button nightButton;
 
 struct Fish {
   float x;
@@ -52,19 +68,14 @@ Fish fish[] = {
 struct Food {
   float x;
   float y;
+  float drift;
+  float sinkSpeed;
+  float biteTime;
   bool active;
 };
 
-Food food;
-
-struct Bite {
-  float x;
-  float y;
-  float timeLeft;
-};
-
+Food pellets[18];
 constexpr float kBiteDuration = 0.38f;
-Bite bite;
 
 bool readImu(uint8_t reg, uint8_t count) {
   Wire.beginTransmission(kImuAddress);
@@ -91,37 +102,78 @@ bool startImu() {
   return writeImu(kImuAccelConfig, 0x00);  // ±2 g, 16384 counts per g
 }
 
-void pollFeedButton(uint32_t now) {
-  const bool pressed = digitalRead(kFeedButtonPin) == LOW;
-  if (pressed != buttonRaw) {
-    buttonRaw = pressed;
-    buttonChangedAt = now;
+bool buttonJustPressed(Button& button, int pin, uint32_t now) {
+  const bool pressed = digitalRead(pin) == LOW;
+  if (pressed != button.raw) {
+    button.raw = pressed;
+    button.changedAt = now;
   }
-  if (pressed == buttonPressed || now - buttonChangedAt < kButtonDebounceMs) {
+  if (pressed == button.pressed || now - button.changedAt < kButtonDebounceMs) {
+    return false;
+  }
+  button.pressed = pressed;
+  return pressed;
+}
+
+void scatterFood(int count) {
+  const float center = random(75, frame.width() - 75);
+  int dropped = 0;
+  for (Food& pellet : pellets) {
+    if (!pellet.active && pellet.biteTime <= 0) {
+      const float offset = count == 1 ? 0 : (2.0f * dropped / (count - 1) - 1) * 60 + random(-8, 9);
+      pellet = {center + offset, static_cast<float>(random(10, 20)), offset * 0.35f, static_cast<float>(random(15, 25)), 0, true};
+      if (++dropped == count) {
+        return;
+      }
+    }
+  }
+}
+
+float readAccelAxis() {
+  const int high = Wire.read();
+  const int low = Wire.read();
+  return static_cast<int16_t>((high << 8) | low) / 16384.0f;
+}
+
+void updateMotion(uint32_t now, float seconds) {
+  if (!imuReady || !readImu(kImuAccelX, 6)) {
     return;
   }
-  buttonPressed = pressed;
-  if (pressed && !food.active) {
-    food = {static_cast<float>(random(42, frame.width() - 42)), 15, true};
+  const Acceleration sample{readAccelAxis(), readAccelAxis(), readAccelAxis()};
+  if (!gravityReady) {
+    gravity = sample;
+    gravityReady = true;
+  }
+  const Acceleration motion{sample.x - gravity.x, sample.y - gravity.y, sample.z - gravity.z};
+  const float strength = motion.x * motion.x + motion.y * motion.y + motion.z * motion.z;
+  const float smoothing = fminf(1, seconds * 8);
+  gravity.x += motion.x * smoothing;
+  gravity.y += motion.y * smoothing;
+  gravity.z += motion.z * smoothing;
+
+  // Smooth changes in gravity steer the pellets. Quick changes register as a shake.
+  if (strength < 0.35f * 0.35f) {
+    shakeArmed = true;
+  } else if (shakeArmed && strength > 0.9f * 0.9f && now - lastShake >= kShakeCooldownMs) {
+    scatterFood(7);
+    shakeArmed = false;
+    lastShake = now;
   }
 }
 
 void moveFood(float seconds) {
-  if (!food.active) {
-    return;
+  // The sensor's long axis is horizontal in landscape.
+  const float tilt = constrain(gravity.y, -1.0f, 1.0f);
+  for (Food& pellet : pellets) {
+    if (pellet.active) {
+      pellet.x = constrain(pellet.x + (tilt * 92 + pellet.drift) * seconds, 5.0f, frame.width() - 6.0f);
+      pellet.drift *= 1 - fminf(1, seconds * 2);
+      pellet.y += pellet.sinkSpeed * seconds;
+      pellet.active = pellet.y < frame.height() - kFloorHeight;
+    } else {
+      pellet.biteTime = fmaxf(0, pellet.biteTime - seconds);
+    }
   }
-  float targetTilt = 0;
-  if (imuReady && readImu(kImuAccelY, 2)) {
-    // The sensor's long axis is horizontal in landscape.
-    const int high = Wire.read();
-    const int low = Wire.read();
-    const auto sample = static_cast<int16_t>((high << 8) | low);
-    targetTilt = constrain(sample / 16384.0f, -1.0f, 1.0f);
-  }
-  tilt += (targetTilt - tilt) * fminf(1, seconds * 8);
-  food.x = constrain(food.x + tilt * 92 * seconds, 5.0f, frame.width() - 6.0f);
-  food.y += 17 * seconds;
-  food.active = food.y < frame.height() - kFloorHeight;
 }
 
 void prepareWaterPattern() {
@@ -130,7 +182,9 @@ void prepareWaterPattern() {
     // Offset RGB565 rounding across adjacent pixels to soften horizontal bands.
     for (int x = 0; x < 4; ++x) {
       const int threshold = kDither[y % 4][x];
-      const uint16_t color = display.color565(6 + threshold / 2, 85 - 56 * y / floor + threshold / 4, 119 - 63 * y / floor + threshold / 2);
+      const uint16_t color = nightMode
+                                 ? display.color565(6 + threshold / 2, 23 - 12 * y / floor + threshold / 4, 52 - 30 * y / floor + threshold / 2)
+                                 : display.color565(6 + threshold / 2, 85 - 56 * y / floor + threshold / 4, 119 - 63 * y / floor + threshold / 2);
       // TFT_eSprite stores 16-bit pixels in SPI byte order.
       waterPattern[y][x] = static_cast<uint16_t>((color << 8) | (color >> 8));
     }
@@ -156,39 +210,93 @@ void drawWater(uint32_t now) {
     const int travel = floor + 2 * (radius + 1) + 1;
     const int y = floor + radius + 1 - static_cast<int>((rise + i * 31u) % travel);
     const int x = (17 + i * 53) % width + static_cast<int>(lroundf(2 * sinf(y * 0.12f + i)));
-    frame.drawCircle(x, y, radius, 0x5DBC);
+    frame.drawCircle(x, y, radius, nightMode ? 0x212C : 0x5DBC);
   }
 
-  frame.fillRect(0, floor, width, height - floor, 0x194A);
-  frame.drawFastHLine(0, floor, width, 0x328C);
+  frame.fillRect(0, floor, width, height - floor, nightMode ? 0x0824 : 0x194A);
+  frame.drawFastHLine(0, floor, width, nightMode ? 0x10A6 : 0x328C);
   for (int x = 6; x < width; x += 17) {
-    frame.fillEllipse(x, floor + 5 + x % 4, 2 + x % 3, 1, 0x430E);
+    frame.fillEllipse(x, floor + 5 + x % 4, 2 + x % 3, 1, nightMode ? 0x18A7 : 0x430E);
   }
 
   for (int x = 15; x < width; x += 53) {
     const int sway = static_cast<int>(3 * sinf((now % 3200) * kFullTurn / 3200 + x));
-    frame.drawWideLine(x, floor, x + sway - 3, floor - 15 - x % 6, 2, 0x1C6D);
-    frame.drawWideLine(x, floor, x + sway + 5, floor - 11, 2, 0x2490);
+    frame.drawWideLine(x, floor, x + sway - 3, floor - 15 - x % 6, 2, nightMode ? 0x08A6 : 0x1C6D);
+    frame.drawWideLine(x, floor, x + sway + 5, floor - 11, 2, nightMode ? 0x10E8 : 0x2490);
+  }
+}
+
+void drawJellyfish(uint32_t now) {
+  const int travel = frame.width() + 48;
+  for (int i = 0; i < 3; ++i) {
+    const float phase = (now % 3200) * kFullTurn / 3200 + i * 2.1f;
+    const int x = static_cast<int>((now / (82 + 19 * i) + 85 * i + 44) % travel) - 24;
+    const int y = 29 + i * 25 + lroundf(5 * sinf(phase));
+    const int radius = 10 + i + lroundf(2 * cosf(phase));
+    const uint16_t halo[] = {0x11AE, 0x29B0, 0x1A4D};
+    const uint16_t bell[] = {0x4CFB, 0xA41D, 0x4DB8};
+    const uint16_t rim[] = {0x9EDE, 0xD63F, 0x9FDC};
+
+    frame.drawEllipse(x, y - 1, radius + 3, 9, halo[i]);
+    frame.drawEllipse(x, y - 1, radius + 2, 8, halo[i]);
+    for (int tentacle = -2; tentacle <= 2; ++tentacle) {
+      int previousX = x + tentacle * 3;
+      int previousY = y + 2;
+      const int length = 16 - 2 * abs(tentacle);
+      for (int offset = 3; offset <= length; offset += 3) {
+        const int nextX = x + tentacle * 3 + lroundf(2 * sinf(phase + offset * 0.3f + tentacle));
+        const int nextY = y + 2 + offset;
+        frame.drawLine(previousX, previousY, nextX, nextY, offset <= 6 ? bell[i] : halo[i]);
+        previousX = nextX;
+        previousY = nextY;
+      }
+    }
+    frame.fillEllipse(x, y - 1, radius, 6, bell[i]);
+    frame.drawEllipse(x, y - 1, radius, 6, rim[i]);
+    frame.drawFastHLine(x - radius + 2, y + 3, 2 * radius - 3, rim[i]);
+    frame.drawFastHLine(x - radius / 2, y - 3, radius - 1, rim[i]);
   }
 }
 
 void swim(Fish& swimmer, float seconds) {
   const int width = frame.width();
-  swimmer.phase = fmodf(swimmer.phase + (food.active ? 10 : 4) * seconds, kFullTurn);
-  if (food.active) {
-    const float dx = remainderf(food.x - swimmer.x, width);
-    const float dy = food.y - swimmer.y;
-    const float distance = hypotf(dx, dy);
-    if (fabsf(dx) > 2) {
-      swimmer.direction = dx > 0 ? 1 : -1;
+  Food* target = nullptr;
+  float nearestDistanceSquared = INFINITY;
+  float targetDx = 0;
+  float targetDy = 0;
+  for (Food& pellet : pellets) {
+    if (!pellet.active) {
+      continue;
+    }
+    float dx = pellet.x - swimmer.x;
+    if (dx > width / 2) {
+      dx -= width;
+    } else if (dx < -width / 2) {
+      dx += width;
+    }
+    const float dy = pellet.y - swimmer.y;
+    const float distanceSquared = dx * dx + dy * dy;
+    if (distanceSquared < nearestDistanceSquared) {
+      nearestDistanceSquared = distanceSquared;
+      target = &pellet;
+      targetDx = dx;
+      targetDy = dy;
+    }
+  }
+
+  swimmer.phase = fmodf(swimmer.phase + (target ? 10 : 4) * seconds, kFullTurn);
+  if (target) {
+    const float distance = sqrtf(nearestDistanceSquared);
+    if (fabsf(targetDx) > 2) {
+      swimmer.direction = targetDx > 0 ? 1 : -1;
     }
     if (distance <= swimmer.radius + 2) {
-      bite = {food.x, food.y, kBiteDuration};
-      food.active = false;
+      target->biteTime = kBiteDuration;
+      target->active = false;
     } else {
       const float step = fminf(distance, (swimmer.speed + 40) * seconds);
-      swimmer.x += dx / distance * step;
-      swimmer.y += dy / distance * step;
+      swimmer.x += targetDx / distance * step;
+      swimmer.y += targetDy / distance * step;
     }
   } else {
     swimmer.x += swimmer.direction * swimmer.speed * seconds;
@@ -208,21 +316,26 @@ void drawFish(const Fish& swimmer, int x) {
   const int r = swimmer.radius;
   const int front = swimmer.direction;
   const int tail = x - front * (2 * r + static_cast<int>(2 * sinf(3 * swimmer.phase)));
-  const int eye = x + front * r / 2;
+  const uint16_t fin = nightMode ? 0x0002 : swimmer.fin;
 
-  frame.fillTriangle(x - front * (r - 3), y, tail, y - r / 2, tail, y + r / 2, swimmer.fin);
-  frame.fillTriangle(x - front * 4, y, x - front * 3, y - r + 1, x + front * 3, y, swimmer.fin);
-  frame.fillEllipse(x, y, r, r * 3 / 5, swimmer.fin);
-  frame.fillEllipse(x + front, y - 1, r - 1, r * 3 / 5 - 1, swimmer.body);
-  frame.fillTriangle(x - front * 3, y, x + front, y, x - front * 4, y + r / 3, swimmer.fin);
-  frame.fillCircle(eye, y - 1, 2, TFT_WHITE);
-  frame.drawPixel(eye + front, y - 1, TFT_BLACK);
+  frame.fillTriangle(x - front * (r - 3), y, tail, y - r / 2, tail, y + r / 2, fin);
+  frame.fillTriangle(x - front * 4, y, x - front * 3, y - r + 1, x + front * 3, y, fin);
+  frame.fillEllipse(x, y, r, r * 3 / 5, fin);
+  if (!nightMode) {
+    const int eye = x + front * r / 2;
+    frame.fillEllipse(x + front, y - 1, r - 1, r * 3 / 5 - 1, swimmer.body);
+    frame.fillTriangle(x - front * 3, y, x + front, y, x - front * 4, y + r / 3, fin);
+    frame.fillCircle(eye, y - 1, 2, TFT_WHITE);
+    frame.drawPixel(eye + front, y - 1, TFT_BLACK);
+  }
 }
 
 void drawFrame(uint32_t now, float seconds) {
   drawWater(now);
+  if (nightMode) {
+    drawJellyfish(now);
+  }
   moveFood(seconds);
-  bite.timeLeft = fmaxf(0, bite.timeLeft - seconds);
   for (Fish& swimmer : fish) {
     swim(swimmer, seconds);
     const int x = static_cast<int>(lroundf(swimmer.x));
@@ -234,14 +347,16 @@ void drawFrame(uint32_t now, float seconds) {
       drawFish(swimmer, x - frame.width());
     }
   }
-  if (food.active) {
-    const int x = lroundf(food.x);
-    const int y = lroundf(food.y);
-    frame.fillCircle(x, y, 3, 0xFCE6);
-    frame.drawPixel(x - 1, y - 1, TFT_YELLOW);
-  } else if (bite.timeLeft > 0) {
-    const int radius = 3 + static_cast<int>((kBiteDuration - bite.timeLeft) * 24);
-    frame.drawCircle(lroundf(bite.x), lroundf(bite.y), radius, 0xFFE7);
+  for (const Food& pellet : pellets) {
+    if (pellet.active) {
+      const int x = lroundf(pellet.x);
+      const int y = lroundf(pellet.y);
+      frame.fillCircle(x, y, 2, 0xFCE6);
+      frame.drawPixel(x - 1, y - 1, TFT_YELLOW);
+    } else if (pellet.biteTime > 0) {
+      const int radius = 3 + static_cast<int>((kBiteDuration - pellet.biteTime) * 24);
+      frame.drawCircle(lroundf(pellet.x), lroundf(pellet.y), radius, 0xFFE7);
+    }
   }
   frame.pushSprite(0, 0);
 }
@@ -253,6 +368,7 @@ void setup() {
   pinMode(kPowerHoldPin, OUTPUT);
   digitalWrite(kPowerHoldPin, HIGH);
   pinMode(kFeedButtonPin, INPUT);
+  pinMode(kNightButtonPin, INPUT);
   Serial.begin(115200);
   imuReady = startImu();
   Serial.println(imuReady ? "Tilt sensor ready" : "Tilt sensor unavailable");
@@ -263,6 +379,7 @@ void setup() {
   if (frameReady) {
     prepareWaterPattern();
     animationStart = millis();
+    lastShake = animationStart - kShakeCooldownMs;
     lastFrame = micros();
     drawFrame(0, 0);
     Serial.println("Aquarium ready");
@@ -279,10 +396,18 @@ void loop() {
   const uint32_t elapsed = now - lastFrame;
   if (frameReady) {
     const uint32_t nowMs = millis();
-    pollFeedButton(nowMs);
+    if (buttonJustPressed(feedButton, kFeedButtonPin, nowMs)) {
+      scatterFood(1);
+    }
+    if (buttonJustPressed(nightButton, kNightButtonPin, nowMs)) {
+      nightMode = !nightMode;
+      prepareWaterPattern();
+    }
     if (elapsed >= kFrameIntervalUs) {
       lastFrame = now;
-      drawFrame(nowMs - animationStart, fminf(elapsed / 1000000.0f, 0.1f));
+      const float seconds = fminf(elapsed / 1000000.0f, 0.1f);
+      updateMotion(nowMs, seconds);
+      drawFrame(nowMs - animationStart, seconds);
     }
   }
   delay(1);
