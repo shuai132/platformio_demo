@@ -319,18 +319,26 @@ void drawWater(uint32_t now) {
 }
 
 void drawJellyfish(uint32_t now) {
-  const int travel = frame.width() + 48;
-  for (int i = 0; i < 3; ++i) {
+  struct Palette {
+    uint16_t halo;
+    uint16_t bell;
+    uint16_t rim;
+  };
+  constexpr int count = 3;
+  constexpr Palette daytime[count] = {{0x33F7, 0x6DDB, 0xA6BE}, {0x4B77, 0x9CDB, 0xC61F}, {0x3495, 0x65D8, 0xA71B}};
+  constexpr Palette nighttime[count] = {{0x11AE, 0x4CFB, 0x9EDE}, {0x29B0, 0xA41D, 0xD63F}, {0x1A4D, 0x4DB8, 0x9FDC}};
+  constexpr int margin = 24;
+  const int travel = frame.width() + 2 * margin;
+  for (int i = 0; i < count; ++i) {
     const float phase = (now % 3200) * kFullTurn / 3200 + i * 2.1f;
-    const int x = static_cast<int>((now / (82 + 19 * i) + 85 * i + 44) % travel) - 24;
+    // Even spacing keeps the offscreen segment from hiding the whole group.
+    const int x = static_cast<int>((now / 92 + i * travel / count + 44) % travel) - margin;
     const int y = 29 + i * 25 + lroundf(5 * sinf(phase));
     const int radius = 10 + i + lroundf(2 * cosf(phase));
-    const uint16_t halo[] = {0x11AE, 0x29B0, 0x1A4D};
-    const uint16_t bell[] = {0x4CFB, 0xA41D, 0x4DB8};
-    const uint16_t rim[] = {0x9EDE, 0xD63F, 0x9FDC};
+    const Palette& color = nightMode ? nighttime[i] : daytime[i];
 
-    frame.drawEllipse(x, y - 1, radius + 3, 9, halo[i]);
-    frame.drawEllipse(x, y - 1, radius + 2, 8, halo[i]);
+    frame.drawEllipse(x, y - 1, radius + 3, 9, color.halo);
+    frame.drawEllipse(x, y - 1, radius + 2, 8, color.halo);
     for (int tentacle = -2; tentacle <= 2; ++tentacle) {
       int previousX = x + tentacle * 3;
       int previousY = y + 2;
@@ -338,15 +346,15 @@ void drawJellyfish(uint32_t now) {
       for (int offset = 3; offset <= length; offset += 3) {
         const int nextX = x + tentacle * 3 + lroundf(2 * sinf(phase + offset * 0.3f + tentacle));
         const int nextY = y + 2 + offset;
-        frame.drawLine(previousX, previousY, nextX, nextY, offset <= 6 ? bell[i] : halo[i]);
+        frame.drawLine(previousX, previousY, nextX, nextY, offset <= 6 ? color.bell : color.halo);
         previousX = nextX;
         previousY = nextY;
       }
     }
-    frame.fillEllipse(x, y - 1, radius, 6, bell[i]);
-    frame.drawEllipse(x, y - 1, radius, 6, rim[i]);
-    frame.drawFastHLine(x - radius + 2, y + 3, 2 * radius - 3, rim[i]);
-    frame.drawFastHLine(x - radius / 2, y - 3, radius - 1, rim[i]);
+    frame.fillEllipse(x, y - 1, radius, 6, color.bell);
+    frame.drawEllipse(x, y - 1, radius, 6, color.rim);
+    frame.drawFastHLine(x - radius + 2, y + 3, 2 * radius - 3, color.rim);
+    frame.drawFastHLine(x - radius / 2, y - 3, radius - 1, color.rim);
   }
 }
 
@@ -546,9 +554,7 @@ void drawFrame(uint32_t now, float seconds) {
   if (visitor.active) {
     drawVisitor();
   }
-  if (nightMode) {
-    drawJellyfish(now);
-  }
+  drawJellyfish(now);
   moveFood(seconds);
   for (Fish& swimmer : fish) {
     swim(swimmer, seconds);
