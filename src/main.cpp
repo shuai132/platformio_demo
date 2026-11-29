@@ -20,6 +20,7 @@ constexpr uint8_t kImuAccelX = 0x3B;
 constexpr int kFloorHeight = 12;
 constexpr int kVisitorMargin = 87;
 constexpr float kVisitorSpeed = 26;
+constexpr int kRayDepth = 92;
 constexpr uint32_t kFrameIntervalUs = 16667;
 constexpr float kFullTurn = 6.2831853f;
 constexpr uint8_t kDither[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
@@ -27,6 +28,7 @@ constexpr uint8_t kDither[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9},
 TFT_eSPI display;
 TFT_eSprite frame(&display);
 uint16_t waterPattern[TFT_WIDTH - kFloorHeight][4];
+uint16_t lightPattern[kRayDepth][4];
 uint32_t animationStart;
 uint32_t lastFrame;
 bool frameReady;
@@ -195,18 +197,97 @@ void moveFood(float seconds) {
   }
 }
 
+uint16_t spriteColor(int red, int green, int blue) {
+  // TFT_eSprite stores 16-bit pixels in SPI byte order.
+  const uint16_t color = display.color565(red, green, blue);
+  return static_cast<uint16_t>((color << 8) | (color >> 8));
+}
+
 void prepareWaterPattern() {
   const int floor = frame.height() - kFloorHeight;
   for (int y = 0; y < floor; ++y) {
+    const int green = nightMode ? 23 - 12 * y / floor : 92 - 67 * y / floor;
+    const int blue = nightMode ? 52 - 30 * y / floor : 132 - 72 * y / floor;
     // Offset RGB565 rounding across adjacent pixels to soften horizontal bands.
     for (int x = 0; x < 4; ++x) {
       const int threshold = kDither[y % 4][x];
-      const uint16_t color = nightMode
-                                 ? display.color565(6 + threshold / 2, 23 - 12 * y / floor + threshold / 4, 52 - 30 * y / floor + threshold / 2)
-                                 : display.color565(6 + threshold / 2, 85 - 56 * y / floor + threshold / 4, 119 - 63 * y / floor + threshold / 2);
-      // TFT_eSprite stores 16-bit pixels in SPI byte order.
-      waterPattern[y][x] = static_cast<uint16_t>((color << 8) | (color >> 8));
+      const int red = 6 + threshold / 2;
+      waterPattern[y][x] = spriteColor(red, green + threshold / 4, blue + threshold / 2);
+      if (y < kRayDepth) {
+        const int fade = kRayDepth - y;
+        lightPattern[y][x] =
+            spriteColor(red + (nightMode ? 7 : 16) * fade / kRayDepth, green + threshold / 4 + (nightMode ? 12 : 30) * fade / kRayDepth,
+                        blue + threshold / 2 + (nightMode ? 23 : 26) * fade / kRayDepth);
+      }
     }
+  }
+}
+
+void drawWaterLight(uint32_t now, uint16_t* pixels) {
+  const int width = frame.width();
+  const float phase = (now % 9400) * kFullTurn / 9400;
+  const int sway = lroundf(9 * sinf(phase));
+  for (int y = 0; y < kRayDepth; ++y) {
+    auto* row = pixels + y * width;
+    for (int ray = 0; ray < 3; ++ray) {
+      const int center = 24 + ray * 68 + sway + y * (ray + 2) / 7;
+      const int halfWidth = 7 + y / (11 + 2 * ray);
+      for (int x = max(0, center - halfWidth); x < min(width, center + halfWidth); ++x) {
+        const int edge = halfWidth - abs(x - center);
+        if (edge * 4 > kDither[y % 4][x % 4]) {
+          row[x] = lightPattern[y][x % 4];
+        }
+      }
+    }
+  }
+
+  for (int i = 0; i < 8; ++i) {
+    const int x = static_cast<int>((i * 41 + now / (33 + 5 * i)) % (width + 36)) - 30;
+    const int y = 4 + i % 3 * 4 + lroundf(2 * sinf(phase + i));
+    const int length = 15 + i % 4 * 5;
+    frame.drawFastHLine(x, y, length, nightMode ? 0x29B0 : 0x4CF7);
+    frame.drawFastHLine(x + length / 3, y - 1, length / 3, nightMode ? 0x3A33 : 0x7E1B);
+  }
+
+  for (int i = 0; i < 17; ++i) {
+    const int x = (19 + i * 43 + now / (115 + i * 5)) % width;
+    const int y = 14 + (i * 23) % 97 + lroundf(3 * sinf(phase + i));
+    const bool glint = (now / 370 + i * 3) % 11 == 0;
+    const uint16_t color = glint ? (nightMode ? 0x438F : 0x7DBB) : (nightMode ? 0x214B : 0x2C12);
+    frame.drawPixel(x, y, color);
+    if (glint) {
+      frame.drawPixel(x + 1, y, color);
+    }
+  }
+}
+
+void drawSeabed(uint32_t now, int width, int floor) {
+  const uint16_t ridge = nightMode ? 0x1129 : 0x1A93;
+  const uint16_t sand = nightMode ? 0x0825 : 0x194B;
+  const uint16_t stone = nightMode ? 0x18C9 : 0x328F;
+  frame.drawFastHLine(0, floor, width, sand);
+  for (int x = 3; x < width; x += 48) {
+    const int bump = x % 4;
+    frame.fillEllipse(x, floor + 1, 29, 8 + bump, ridge);
+    frame.fillEllipse(x + 16, floor + 2, 19, 6, ridge);
+  }
+  frame.fillRect(0, floor + 1, width, kFloorHeight - 1, sand);
+  for (int x = 8; x < width; x += 19) {
+    const int y = floor + 4 + x % 5;
+    frame.fillEllipse(x, y, 2 + x % 4, 1 + x % 2, stone);
+    frame.drawPixel(x - 1, y - 1, ridge);
+  }
+
+  const float phase = (now % 3200) * kFullTurn / 3200;
+  for (int x = 15; x < width; x += 46) {
+    const int sway = lroundf(4 * sinf(phase + x));
+    const int tipY = floor - 17 - x % 6;
+    const uint16_t stalk = nightMode ? 0x10E8 : 0x2490;
+    const uint16_t leaf = nightMode ? 0x192C : 0x2D13;
+    frame.drawWideLine(x, floor + 1, x + sway, tipY, 2, stalk);
+    frame.drawWideLine(x - 2, floor, x + sway - 5, tipY + 4, 2, stalk);
+    frame.fillTriangle(x + sway - 2, tipY + 7, x + sway - 9, tipY + 2, x + sway - 3, tipY + 11, leaf);
+    frame.fillTriangle(x + sway + 1, tipY + 4, x + sway + 8, tipY + 1, x + sway + 2, tipY + 9, leaf);
   }
 }
 
@@ -215,13 +296,15 @@ void drawWater(uint32_t now) {
   const int height = frame.height();
   const int floor = height - kFloorHeight;
 
-  auto* row = static_cast<uint16_t*>(frame.getPointer());
+  auto* pixels = static_cast<uint16_t*>(frame.getPointer());
+  auto* row = pixels;
   for (int y = 0; y < floor; ++y) {
     for (int x = 0; x < width; ++x) {
       row[x] = waterPattern[y][x % 4];
     }
     row += width;
   }
+  drawWaterLight(now, pixels);
 
   for (int i = 0; i < 9; ++i) {
     const int radius = 1 + i % 3;
@@ -232,17 +315,7 @@ void drawWater(uint32_t now) {
     frame.drawCircle(x, y, radius, nightMode ? 0x212C : 0x5DBC);
   }
 
-  frame.fillRect(0, floor, width, height - floor, nightMode ? 0x0824 : 0x194A);
-  frame.drawFastHLine(0, floor, width, nightMode ? 0x10A6 : 0x328C);
-  for (int x = 6; x < width; x += 17) {
-    frame.fillEllipse(x, floor + 5 + x % 4, 2 + x % 3, 1, nightMode ? 0x18A7 : 0x430E);
-  }
-
-  for (int x = 15; x < width; x += 53) {
-    const int sway = static_cast<int>(3 * sinf((now % 3200) * kFullTurn / 3200 + x));
-    frame.drawWideLine(x, floor, x + sway - 3, floor - 15 - x % 6, 2, nightMode ? 0x08A6 : 0x1C6D);
-    frame.drawWideLine(x, floor, x + sway + 5, floor - 11, 2, nightMode ? 0x10E8 : 0x2490);
-  }
+  drawSeabed(now, width, floor);
 }
 
 void drawJellyfish(uint32_t now) {
@@ -437,14 +510,32 @@ void drawFish(const Fish& swimmer, int x) {
 
 void drawFood() {
   for (const Food& pellet : pellets) {
+    const int x = lroundf(pellet.x);
+    const int y = lroundf(pellet.y);
     if (pellet.active) {
-      const int x = lroundf(pellet.x);
-      const int y = lroundf(pellet.y);
+      if (pellet.age < 0.55f) {
+        const int ripple = 3 + static_cast<int>(pellet.age * 17);
+        frame.drawEllipse(x, y - 5, ripple, 2 + ripple / 4, nightMode ? 0x5B73 : 0x8E7C);
+      }
+      frame.fillCircle(x, y, 3, nightMode ? 0xAAE3 : 0xCB84);
       frame.fillCircle(x, y, 2, 0xFCE6);
       frame.drawPixel(x - 1, y - 1, TFT_YELLOW);
     } else if (pellet.biteTime > 0) {
-      const int radius = 3 + static_cast<int>((kBiteDuration - pellet.biteTime) * 24);
-      frame.drawCircle(lroundf(pellet.x), lroundf(pellet.y), radius, 0xFFE7);
+      const float progress = 1 - pellet.biteTime / kBiteDuration;
+      const int radius = 3 + static_cast<int>(progress * 15);
+      const uint16_t color = progress < 0.4f ? 0xFFE7 : 0xA563;
+      frame.drawCircle(x, y, radius, color);
+      for (int spark = 0; spark < 5; ++spark) {
+        const float angle = spark * kFullTurn / 5 + progress;
+        const int distance = radius + 3;
+        const int sparkleX = x + lroundf(distance * cosf(angle));
+        const int sparkleY = y + lroundf(distance * sinf(angle) - progress * 4);
+        if (progress < 0.38f) {
+          frame.drawFastHLine(sparkleX - 1, sparkleY, 3, color);
+        } else {
+          frame.drawPixel(sparkleX, sparkleY, color);
+        }
+      }
     }
   }
 }

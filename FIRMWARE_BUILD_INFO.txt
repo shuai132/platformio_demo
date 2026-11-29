@@ -6,5 +6,5 @@ PACKAGES:
  - tool-esptoolpy @ 1.40501.0 (4.5.1)
  - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
 
-RAM:   [=         ]   7.4% (used 24352 bytes from 327680 bytes)
-Flash: [==        ]  16.1% (used 326485 bytes from 2031616 bytes)
+RAM:   [=         ]   7.7% (used 25088 bytes from 327680 bytes)
+Flash: [==        ]  16.1% (used 327713 bytes from 2031616 bytes)
