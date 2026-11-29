@@ -1,8 +1,8 @@
-# M5StickC Plus2 屏幕模板
+# M5StickC Plus2 鱼缸
 
-启动后在 240 × 135 的横屏上居中显示 `Hello, World!`。
-内置 ST7789V2 TFT 屏幕由 TFT_eSPI 驱动，引脚配置在 `include/tft_setup.h`。
-从 `src/main.cpp` 的 `setup()` 开始添加绘图代码。
+六条鱼以不同速度在 240 × 135 的横屏上来回穿过画面，背景有上浮的气泡和摆动的水草。
+鱼从屏幕一侧游出后，会从另一侧重新出现。
+每帧先在 TFT_eSprite 缓冲区绘制，再整屏刷新，目标帧率约为 30 FPS。
 
 ```sh
 pio run -e M5STICK_PLUS2
