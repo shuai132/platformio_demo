@@ -1,10 +1,20 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
+#include <Wire.h>
 #include <math.h>
 
 namespace {
 
 constexpr int kPowerHoldPin = 4;
+constexpr int kFeedButtonPin = 37;
+constexpr uint32_t kButtonDebounceMs = 25;
+constexpr int kImuSdaPin = 21;
+constexpr int kImuSclPin = 22;
+constexpr uint8_t kImuAddress = 0x68;
+constexpr uint8_t kImuWhoAmI = 0x75;
+constexpr uint8_t kImuPower = 0x6B;
+constexpr uint8_t kImuAccelConfig = 0x1C;
+constexpr uint8_t kImuAccelY = 0x3D;
 constexpr int kFloorHeight = 12;
 constexpr uint32_t kFrameIntervalUs = 16667;
 constexpr float kFullTurn = 6.2831853f;
@@ -16,6 +26,11 @@ uint16_t waterPattern[TFT_WIDTH - kFloorHeight][4];
 uint32_t animationStart;
 uint32_t lastFrame;
 bool frameReady;
+bool imuReady;
+float tilt;
+bool buttonRaw;
+bool buttonPressed;
+uint32_t buttonChangedAt;
 
 struct Fish {
   float x;
@@ -26,12 +41,88 @@ struct Fish {
   float phase;
   uint16_t body;
   uint16_t fin;
+  float y;
 };
 
 Fish fish[] = {
-    {26, 24, 9, 1, 31, 0.0f, 0xFEA4, 0xEB42},   {80, 54, 8, -1, 26, 1.2f, 0x8F3C, 0x3477}, {159, 39, 10, -1, 38, 2.4f, 0xFD53, 0xCA4C},
-    {209, 78, 11, 1, 30, 3.6f, 0xFF1C, 0xEC71}, {58, 87, 7, 1, 24, 4.8f, 0xA77F, 0x5BDF},  {141, 101, 8, -1, 22, 5.4f, 0xB7EB, 0x46CA},
+    {26, 24, 9, 1, 31, 0.0f, 0xFEA4, 0xEB42, 24},   {80, 54, 8, -1, 26, 1.2f, 0x8F3C, 0x3477, 54}, {159, 39, 10, -1, 38, 2.4f, 0xFD53, 0xCA4C, 39},
+    {209, 78, 11, 1, 30, 3.6f, 0xFF1C, 0xEC71, 78}, {58, 87, 7, 1, 24, 4.8f, 0xA77F, 0x5BDF, 87},  {141, 101, 8, -1, 22, 5.4f, 0xB7EB, 0x46CA, 101},
 };
+
+struct Food {
+  float x;
+  float y;
+  bool active;
+};
+
+Food food;
+
+struct Bite {
+  float x;
+  float y;
+  float timeLeft;
+};
+
+constexpr float kBiteDuration = 0.38f;
+Bite bite;
+
+bool readImu(uint8_t reg, uint8_t count) {
+  Wire.beginTransmission(kImuAddress);
+  Wire.write(reg);
+  return Wire.endTransmission(false) == 0 && Wire.requestFrom(kImuAddress, count) == count;
+}
+
+bool writeImu(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(kImuAddress);
+  Wire.write(reg);
+  Wire.write(value);
+  return Wire.endTransmission() == 0;
+}
+
+bool startImu() {
+  if (!Wire.begin(kImuSdaPin, kImuSclPin, 400000)) {
+    return false;
+  }
+  Wire.setTimeOut(5);
+  if (!readImu(kImuWhoAmI, 1) || Wire.read() != 0x19 || !writeImu(kImuPower, 0x01)) {
+    return false;
+  }
+  delay(10);
+  return writeImu(kImuAccelConfig, 0x00);  // ±2 g, 16384 counts per g
+}
+
+void pollFeedButton(uint32_t now) {
+  const bool pressed = digitalRead(kFeedButtonPin) == LOW;
+  if (pressed != buttonRaw) {
+    buttonRaw = pressed;
+    buttonChangedAt = now;
+  }
+  if (pressed == buttonPressed || now - buttonChangedAt < kButtonDebounceMs) {
+    return;
+  }
+  buttonPressed = pressed;
+  if (pressed && !food.active) {
+    food = {static_cast<float>(random(42, frame.width() - 42)), 15, true};
+  }
+}
+
+void moveFood(float seconds) {
+  if (!food.active) {
+    return;
+  }
+  float targetTilt = 0;
+  if (imuReady && readImu(kImuAccelY, 2)) {
+    // The sensor's long axis is horizontal in landscape.
+    const int high = Wire.read();
+    const int low = Wire.read();
+    const auto sample = static_cast<int16_t>((high << 8) | low);
+    targetTilt = constrain(sample / 16384.0f, -1.0f, 1.0f);
+  }
+  tilt += (targetTilt - tilt) * fminf(1, seconds * 8);
+  food.x = constrain(food.x + tilt * 92 * seconds, 5.0f, frame.width() - 6.0f);
+  food.y += 17 * seconds;
+  food.active = food.y < frame.height() - kFloorHeight;
+}
 
 void prepareWaterPattern() {
   const int floor = frame.height() - kFloorHeight;
@@ -82,10 +173,28 @@ void drawWater(uint32_t now) {
 }
 
 void swim(Fish& swimmer, float seconds) {
-  swimmer.x += swimmer.direction * swimmer.speed * seconds;
-  swimmer.phase = fmodf(swimmer.phase + 4 * seconds, kFullTurn);
-
   const int width = frame.width();
+  swimmer.phase = fmodf(swimmer.phase + (food.active ? 10 : 4) * seconds, kFullTurn);
+  if (food.active) {
+    const float dx = remainderf(food.x - swimmer.x, width);
+    const float dy = food.y - swimmer.y;
+    const float distance = hypotf(dx, dy);
+    if (fabsf(dx) > 2) {
+      swimmer.direction = dx > 0 ? 1 : -1;
+    }
+    if (distance <= swimmer.radius + 2) {
+      bite = {food.x, food.y, kBiteDuration};
+      food.active = false;
+    } else {
+      const float step = fminf(distance, (swimmer.speed + 40) * seconds);
+      swimmer.x += dx / distance * step;
+      swimmer.y += dy / distance * step;
+    }
+  } else {
+    swimmer.x += swimmer.direction * swimmer.speed * seconds;
+    swimmer.y += (swimmer.depth - swimmer.y) * fminf(1, seconds * 1.8f);
+  }
+
   if (swimmer.x < 0 || swimmer.x >= width) {
     swimmer.x = fmodf(swimmer.x, width);
     if (swimmer.x < 0) {
@@ -95,7 +204,7 @@ void swim(Fish& swimmer, float seconds) {
 }
 
 void drawFish(const Fish& swimmer, int x) {
-  const int y = swimmer.depth + static_cast<int>(lroundf(4 * sinf(swimmer.phase)));
+  const int y = static_cast<int>(lroundf(swimmer.y + 4 * sinf(swimmer.phase)));
   const int r = swimmer.radius;
   const int front = swimmer.direction;
   const int tail = x - front * (2 * r + static_cast<int>(2 * sinf(3 * swimmer.phase)));
@@ -112,6 +221,8 @@ void drawFish(const Fish& swimmer, int x) {
 
 void drawFrame(uint32_t now, float seconds) {
   drawWater(now);
+  moveFood(seconds);
+  bite.timeLeft = fmaxf(0, bite.timeLeft - seconds);
   for (Fish& swimmer : fish) {
     swim(swimmer, seconds);
     const int x = static_cast<int>(lroundf(swimmer.x));
@@ -123,6 +234,15 @@ void drawFrame(uint32_t now, float seconds) {
       drawFish(swimmer, x - frame.width());
     }
   }
+  if (food.active) {
+    const int x = lroundf(food.x);
+    const int y = lroundf(food.y);
+    frame.fillCircle(x, y, 3, 0xFCE6);
+    frame.drawPixel(x - 1, y - 1, TFT_YELLOW);
+  } else if (bite.timeLeft > 0) {
+    const int radius = 3 + static_cast<int>((kBiteDuration - bite.timeLeft) * 24);
+    frame.drawCircle(lroundf(bite.x), lroundf(bite.y), radius, 0xFFE7);
+  }
   frame.pushSprite(0, 0);
 }
 
@@ -132,7 +252,10 @@ void setup() {
   // Keep the device powered when it runs from the battery.
   pinMode(kPowerHoldPin, OUTPUT);
   digitalWrite(kPowerHoldPin, HIGH);
+  pinMode(kFeedButtonPin, INPUT);
   Serial.begin(115200);
+  imuReady = startImu();
+  Serial.println(imuReady ? "Tilt sensor ready" : "Tilt sensor unavailable");
 
   display.init();
   display.setRotation(1);
@@ -154,9 +277,13 @@ void setup() {
 void loop() {
   const uint32_t now = micros();
   const uint32_t elapsed = now - lastFrame;
-  if (frameReady && elapsed >= kFrameIntervalUs) {
-    lastFrame = now;
-    drawFrame(millis() - animationStart, elapsed / 1000000.0f);
+  if (frameReady) {
+    const uint32_t nowMs = millis();
+    pollFeedButton(nowMs);
+    if (elapsed >= kFrameIntervalUs) {
+      lastFrame = now;
+      drawFrame(nowMs - animationStart, fminf(elapsed / 1000000.0f, 0.1f));
+    }
   }
   delay(1);
 }
