@@ -1,0 +1,23 @@
+#pragma once
+
+#define USER_SETUP_LOADED
+#define USER_SETUP_INFO "M5STICK_PLUS2"
+
+#define ST7789_2_DRIVER
+#define TFT_WIDTH 135
+#define TFT_HEIGHT 240
+#define TFT_RGB_ORDER TFT_RGB
+
+#define TFT_MISO -1
+#define TFT_MOSI 15
+#define TFT_SCLK 13
+#define TFT_CS 5
+#define TFT_DC 14
+#define TFT_RST 12
+#define TFT_BL 27
+#define TFT_BACKLIGHT_ON HIGH
+
+#define USE_HSPI_PORT
+#define SPI_FREQUENCY 80000000
+#define LOAD_GLCD
+#define DISABLE_ALL_LIBRARY_WARNINGS
