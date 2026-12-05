@@ -1,0 +1,96 @@
+--- a/drivers/spi/spi-bflb.c
++++ b/drivers/spi/spi-bflb.c
+@@ -34,7 +34,11 @@
+ /* TX/RX fifo size in bytes */
+ #define BFLB_SPI_MAX_TXF_SIZE	32
+ 
++struct bflb_spi_dma;
++
+ struct bflb_spi {
++	struct bflb_spi_dma *dma;
++	bool has_dma_resource;
+ 	/* register base address */
+ 	void __iomem *regs;
+ 	/* spi parent clock */
+@@ -68,6 +72,8 @@
+ 	struct dentry *dbgfs_dir;
+ };
+ 
++#include "spi-bflb-dma.h"
++
+ struct bflb_spi_dev_data {
+ 	/* config register */
+ 	u32 cr_val;
+@@ -400,6 +406,13 @@
+ 		tmp = readl(spi->regs + SPI_RXFIFO_REG_OFFSET);
+ }
+ 
++static bool bflb_spi_uses_dma(const struct bflb_spi *spi, const struct spi_transfer *t)
++{
++	return spi->dma && !spi->dma->failed && t->tx_buf && !t->rx_buf &&
++	       t->bits_per_word == 8 && t->len >= BFLB_DMA_MIN_BYTES &&
++	       t->len <= BFLB_DMA_MAX_BYTES && t->speed_hz >= 1000000;
++}
++
+ static int bflb_spi_xfer_setup(struct bflb_spi *spi, struct spi_device *dev,
+ 				struct spi_transfer *t)
+ {
+@@ -424,7 +437,9 @@
+ 	tmp |= FIELD_PREP(SPI_CR_FRAME_LEN_MASK, spi->xfer_stride - 1);
+ 	writel(tmp, spi->regs + SPI_CONFIG_REG_OFFSET);
+ 	/* set transfer timing parameters */
+-	clk_set_rate(spi->clk_hw.clk, t->speed_hz);
++	clk_set_rate(spi->clk_hw.clk,
++		     spi->has_dma_resource && !bflb_spi_uses_dma(spi, t) ?
++		     min(t->speed_hz, 20000000U) : t->speed_hz);
+ 	/* set up transfer state */
+ 	spi->tx_len = t->len / spi->xfer_stride;
+ 	spi->rx_len = spi->tx_len;
+@@ -478,6 +493,9 @@
+ 	if (err < 0)
+ 		return err;
+ 
++	if (bflb_spi_uses_dma(spi, t))
++		return bflb_spi_dma_write(spi, t);
++
+ 	tmp = bflb_spi_txfifo_push(spi, -1);
+ 	/*
+ 	 * unmask rx fifo ready interrupt for transaction, and fifo error
+@@ -509,6 +527,10 @@
+ 			atomic64_read(&spi->rxf_overflow));
+ 	seq_printf(m, "rx fifo underflow\t\t%lld\n",
+ 			atomic64_read(&spi->rxf_underflow));
++	if (spi->dma) {
++		seq_printf(m, "dma transfers\t\t%lld\n", atomic64_read(&spi->dma->transfers));
++		seq_printf(m, "dma bytes\t\t%lld\n", atomic64_read(&spi->dma->bytes));
++	}
+ 	return 0;
+ }
+ 
+@@ -687,7 +709,6 @@
+ 		return dev_err_probe(spi->dev, ret, "unable to request irq\n");
+ 	}
+ 
+-	/* TODO support DMA */
+ 	spi->fifo_depth = BFLB_SPI_MAX_TXF_SIZE;
+ 	spi->max_bits_per_word = 32;
+ 	of_property_read_u32(np, "bflb,fifo-depth", &spi->fifo_depth);
+@@ -712,7 +733,6 @@
+ 	ctlr->handle_err = bflb_spi_handle_err;
+ 	ctlr->transfer_one = bflb_spi_transfer_one_irq;
+ 	ctlr->use_gpio_descriptors = true;
+-	pdev->dev.dma_mask = NULL;
+ 	ctlr->dev.of_node = np;
+ 
+ 	ret = bflb_spi_register_clk_div(spi);
+@@ -729,6 +749,10 @@
+ 			   BL808_MM_SPI_CLK_DIV | BL808_MM_SPI_CLK_DIV_EN,
+ 			   BL808_MM_SPI_CLK_DIV_EN);
+ 	bflb_spi_init(spi);
++	spi->has_dma_resource = !!platform_get_resource_byname(pdev, IORESOURCE_MEM, "dma");
++	ret = bflb_spi_dma_init(spi, pdev);
++	if (ret)
++		dev_warn(spi->dev, "SPI1 DMA2 unavailable (%d), using PIO\n", ret);
+ 
+ 	ret = devm_spi_register_master(&pdev->dev, ctlr);
+ 	if (ret < 0) {

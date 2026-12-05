@@ -46,7 +46,9 @@
 
 	spi@30008000 {
 		compatible = "bflb,bl808-spi";
-		reg = <0 0x30008000 0 0x1000>;
+		reg = <0 0x30008000 0 0x1000>, <0 0x30001000 0 0x1000>;
+		reg-names = "spi", "dma";
+		bflb,dma-channels = <0 1>;
 		interrupt-parent = <&intc>;
 		interrupts = <23>;
 		clocks = <&spi_clk>;
@@ -61,7 +63,7 @@
 		display@0 {
 			compatible = "sipeed,m1s-dock-lcd";
 			reg = <0>;
-			spi-max-frequency = <20000000>;
+			spi-max-frequency = <40000000>;
 			// The BL808 controller needs its phase bit set for this panel.
 			spi-cpha;
 			dc-gpios = <&gpio 13 GPIO_ACTIVE_HIGH>;

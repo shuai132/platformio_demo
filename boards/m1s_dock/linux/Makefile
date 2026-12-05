@@ -17,6 +17,10 @@ prepare:
 kernel:
 	cd "$(KERNEL_SRC)" && (grep -q 'struct mutex vmem_lock;' drivers/staging/fbtft/fbtft.h || \
 		patch -p1 < "$(BOARD_DIR)/fbtft-vmem-lock.patch")
+	cd "$(KERNEL_SRC)" && (grep -q 'spi-bflb-dma.h' drivers/spi/spi-bflb.c || \
+		patch -p1 < "$(BOARD_DIR)/bl808-spi-dma.patch")
+	cmp -s "$(BOARD_DIR)/spi-bflb-dma.h" "$(KERNEL_SRC)/drivers/spi/spi-bflb-dma.h" || \
+		cp "$(BOARD_DIR)/spi-bflb-dma.h" "$(KERNEL_SRC)/drivers/spi/"
 	cmp -s "$(BOARD_DIR)/fb_m1s_dock.c" "$(KERNEL_SRC)/drivers/staging/fbtft/fb_m1s_dock.c" || \
 		cp "$(BOARD_DIR)/fb_m1s_dock.c" "$(KERNEL_SRC)/drivers/staging/fbtft/"
 	cd "$(KERNEL_SRC)" && scripts/kconfig/merge_config.sh -m c906.config "$(BOARD_DIR)/kernel.config"
