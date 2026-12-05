@@ -86,9 +86,16 @@ class Neon {
     std::fill_n(pixels_, aquarium::kWidth * aquarium::kHeight, uint16_t{1});
   }
 
+  Neon mirroredAt(float x, bool mirror) const {
+    Neon view = *this;
+    view.mirrored_ = mirror;
+    view.mirrorAxis_ = 2 * xPixel(lroundf(x));
+    return view;
+  }
+
   void line(Point from, Point to, const Ink& ink) {
-    int x = xPixel(lroundf(from.x)), y = yPixel(lroundf(from.y));
-    const int endX = xPixel(lroundf(to.x)), endY = yPixel(lroundf(to.y));
+    int x = reflectX(xPixel(lroundf(from.x))), y = yPixel(lroundf(from.y));
+    const int endX = reflectX(xPixel(lroundf(to.x))), endY = yPixel(lroundf(to.y));
     const int dx = abs(endX - x), dy = -abs(endY - y), sx = x < endX ? 1 : -1, sy = y < endY ? 1 : -1;
     int error = dx + dy;
     for (;;) {
@@ -195,8 +202,18 @@ class Neon {
   }
 
  private:
+  int reflectX(int x) const {
+    return mirrored_ ? mirrorAxis_ - x : x;
+  }
+
   void span(int left, int right, int row, uint16_t color) {
     if (unsigned(row) >= unsigned(aquarium::kHeight)) return;
+    if (mirrored_) {
+      // The right boundary is exclusive, so reflect the last covered pixel first.
+      const int reflectedLeft = reflectX(right - 1);
+      right = reflectX(left) + 1;
+      left = reflectedLeft;
+    }
     left = max(0, left);
     right = min(aquarium::kWidth, right);
     if (left < right) std::fill(pixels_ + row * aquarium::kWidth + left, pixels_ + row * aquarium::kWidth + right, color);
@@ -204,11 +221,15 @@ class Neon {
 
   void addLight(int x, int y, uint16_t light) {
     // Keep joints as bright as the rest of the stroke and let colors overlap.
-    auto& pixel = pixels_[yPixel(y) * aquarium::kWidth + xPixel(x)];
+    const int column = reflectX(xPixel(x));
+    if (unsigned(column) >= unsigned(aquarium::kWidth)) return;
+    auto& pixel = pixels_[yPixel(y) * aquarium::kWidth + column];
     pixel = max(pixel & 0xf800, light & 0xf800) | max(pixel & 0x07e0, light & 0x07e0) | max(pixel & 0x001f, light & 0x001f);
   }
 
   uint16_t* pixels_;
+  bool mirrored_ = false;
+  int mirrorAxis_ = 0;
 };
 
 void drawWater(Neon& neon, float time) {
@@ -332,9 +353,49 @@ SwimStroke sampleSwim(float time, const SwimRhythm& rhythm) {
   return {rhythm.coastSpeed * elapsed + rhythm.boostSpeed * boost, tail};
 }
 
-constexpr SwimRhythm kLongFishRhythm{3.4f, 0.55f, 2.05f, 12, 19, 0.40f};
+constexpr SwimRhythm kLongFishRhythm{3.4f, 0.55f, 2.05f, 17, 19, 0.40f};
 constexpr SwimRhythm kClownfishRhythm{1.45f, 0.24f, 0.46f, 8, 31, 0.62f};
-constexpr SwimRhythm kBlueTangRhythm{2.14f, 0.32f, 1.25f, 9, 34, 1.07f};
+constexpr SwimRhythm kBlueTangRhythm{2.14f, 0.32f, 1.25f, 18, 41, 1.07f};
+constexpr SwimRhythm kFastFishRhythm{1.65f, 0.36f, 0.96f, 85, 100, 0.20f};
+
+unsigned routeHash(unsigned seed) {
+  seed ^= seed >> 16;
+  seed *= 0x7feb352du;
+  seed ^= seed >> 15;
+  seed *= 0x846ca68bu;
+  return seed ^ (seed >> 16);
+}
+
+struct FishRoute {
+  float startX, depth, range;
+  unsigned seed;
+  bool startsRight;
+};
+
+struct FishPose {
+  Point center;
+  bool right;
+};
+
+FishPose followFishRoute(const FishRoute& route, float time, float distance) {
+  constexpr float margin = 42, crossing = kWorldWidth + 2 * margin;
+  const float stride = crossing + 10 + (route.seed % 23);
+  const float start = spreadX(route.startX);
+  const float offset = route.startsRight ? start - kWorldLeft + margin : kWorldRight + margin - start;
+  const float travel = offset + distance;
+  const unsigned pass = static_cast<unsigned>(travel / stride);
+  const float along = travel - pass * stride;
+  // Each pair of completed passes covers both directions. The order differs by fish and pair.
+  const bool right = pass == 0 ? route.startsRight : (pass % 2 == 0) != (routeHash(route.seed + (pass - 1) / 2) % 2 != 0);
+  const float x = right ? kWorldLeft - margin + along : kWorldRight + margin - along;
+  const unsigned depth = routeHash(route.seed ^ (pass * 0x9e3779b9u));
+  const float u = fminf(1, along / crossing);
+  const float entry = float(depth & 255) / 127.5f - 1;
+  const float exit = float((depth >> 8) & 255) / 127.5f - 1;
+  const float arc = float((depth >> 16) & 255) / 127.5f - 1;
+  const float lane = route.depth + route.range * (entry + (exit - entry) * u + 1.6f * arc * u * (1 - u));
+  return {{x, spreadY(lane) + 3 * sinf(time * 1.4f + (route.seed % 11))}, right};
+}
 
 constexpr Ink kOceanBlue({47, 123, 209});
 constexpr Ink kFinViolet({101, 76, 183});
@@ -342,28 +403,29 @@ constexpr Ink kDeepTeal({37, 137, 159});
 constexpr Ink kVermilion({239, 108, 51});
 constexpr Ink kDarkEye({21, 29, 55});
 
-Point fishCenter(float time, float distance) {
-  return {swimAlong(130, 1, distance), spreadY(114) + 9 * sinf(time * 1.6f)};
+FishPose longFishPose(float time, float distance) {
+  return followFishRoute({130, 117, 31, 0x9123u, true}, time, distance);
 }
 
-void drawFish(Neon& neon, float time) {
-  constexpr float facing = 1;
+void drawFish(Neon& canvas, float time) {
   const SwimStroke swim = sampleSwim(time, kLongFishRhythm);
-  const Point center = fishCenter(time, swim.distance);
+  const FishPose pose = longFishPose(time, swim.distance);
+  const Point center = pose.center;
+  Neon neon = canvas.mirroredAt(center.x, !pose.right);
   neon.oval(center, 21, 8, kDeepTeal);
   neon.arc(center, 20, 7, kPi, 2 * kPi, kCyan);
-  const float tailRoot = -20 * facing;
-  const float tailX = -33 * facing;
-  const float tailHeight = 8 * fabsf(facing);
+  constexpr float tailRoot = -20, tailX = -33, tailHeight = 8;
   const Point tail[] = {{tailRoot, 0}, {tailX, -tailHeight + swim.tail}, {tailX, tailHeight + swim.tail}, {tailRoot, 0}};
-  const Point fin[] = {{-9 * facing, -7}, {-3 * facing, -14}, {5 * facing, -8}};
+  constexpr Point fin[] = {{-9, -7}, {-3, -14}, {5, -8}};
   neon.fill(center, tail, kDeepTeal);
   neon.fill(center, fin, kCyan);
-  neon.dot(center + Point{facing * 12, -1}, kWhite);
+  neon.dot(center + Point{12, -1}, kWhite);
 }
 
-void drawAngelfish(Neon& neon, float time) {
-  const Point center{swimX(time, 55, 12), spreadY(124) + 8 * sinf(time * 1.2f)};
+void drawAngelfish(Neon& canvas, float time) {
+  const FishPose pose = followFishRoute({55, 126, 28, 0x36f1u, true}, time, 12 * time);
+  const Point center = pose.center;
+  Neon neon = canvas.mirroredAt(center.x, !pose.right);
   const float flutter = 2.0f * sinf(time * 8);
   const Point outline[] = {{15, 0},  {8, -6}, {3, -17}, {-5, -11}, {-11, -3}, {-20 + flutter, -7}, {-18 + flutter, 7},
                            {-11, 3}, {-4, 9}, {-1, 15}, {7, 6},    {15, 0}};
@@ -374,9 +436,11 @@ void drawAngelfish(Neon& neon, float time) {
   neon.dot(center + Point{8, -1}, kWhite);
 }
 
-void drawClownfish(Neon& neon, float time) {
+void drawClownfish(Neon& canvas, float time) {
   const SwimStroke swim = sampleSwim(time, kClownfishRhythm);
-  const Point center{swimAlong(211, -1, swim.distance), spreadY(57) + 8 * sinf(time * 1.5f)};
+  const FishPose pose = followFishRoute({211, 51, 24, 0xa52du, false}, time, swim.distance);
+  const Point center = pose.center;
+  Neon neon = canvas.mirroredAt(center.x, pose.right);
   const Point tail[] = {{11, 0}, {20, -6 + swim.tail}, {20, 6 + swim.tail}, {11, 0}};
   neon.oval(center, 12, 7, kVermilion);
   neon.fill(center, tail, kOrange);
@@ -385,10 +449,12 @@ void drawClownfish(Neon& neon, float time) {
   neon.dot(center + Point{-7, -1}, kWhite);
 }
 
-void drawReefFish(Neon& n, float time) {
+void drawReefFish(Neon& canvas, float time) {
   // Blue tang: oval cobalt body, dark flank marking and yellow tail.
   const SwimStroke swim = sampleSwim(time, kBlueTangRhythm);
-  const Point tang{swimAlong(266, -1, swim.distance), spreadY(87) + 7 * sinf(time * 1.1f)};
+  const FishPose tangPose = followFishRoute({266, 84, 34, 0xc3a9u, false}, time, swim.distance);
+  const Point tang = tangPose.center;
+  Neon n = canvas.mirroredAt(tang.x, tangPose.right);
   const Point tail[] = {{10, 0}, {22, -6 + swim.tail}, {20, 0}, {22, 6 + swim.tail}};
   n.fill(tang, tail, kGold);
   n.oval(tang, 13, 8, kOceanBlue);
@@ -397,7 +463,9 @@ void drawReefFish(Neon& n, float time) {
   n.dot(tang + Point{-9, -2}, kWhite);
 
   // Longnose butterflyfish: pointed snout, yellow flank and a black eye stripe.
-  const Point butterfly{swimX(time, 21, 15), spreadY(68) + 6 * sinf(time * 1.28f)};
+  const FishPose butterflyPose = followFishRoute({21, 76, 30, 0x512bu, true}, time, 15 * time);
+  const Point butterfly = butterflyPose.center;
+  n = canvas.mirroredAt(butterfly.x, !butterflyPose.right);
   const float flick = 2 * sinf(time * 7);
   const Point body[] = {{17, 2}, {8, -3}, {4, -9}, {-4, -10}, {-10, -4}, {-10, 3}, {-3, 9}, {5, 7}, {9, 3}};
   const Point fan[] = {{-8, 0}, {-16, -5 + flick}, {-16, 5 + flick}};
@@ -408,12 +476,30 @@ void drawReefFish(Neon& n, float time) {
   n.oval(butterfly + Point{-6, -3}, 2, 2, kDarkEye);
 }
 
-void drawSchool(Neon& neon, float time) {
-  constexpr float span = kWorldWidth + 52;
+void drawFastFish(Neon& canvas, float time) {
+  constexpr Ink silver({159, 205, 222});
+  const SwimStroke swim = sampleSwim(time, kFastFishRhythm);
+  const FishPose pose = followFishRoute({106, 71, 53, 0x4a73u, true}, time, swim.distance);
+  const Point center = pose.center;
+  Neon n = canvas.mirroredAt(center.x, !pose.right);
+  const float tailTip = swim.tail + 0.8f * sinf(time * 13);
+  const Point tail[] = {{-14, 0}, {-25, -7 + tailTip}, {-22, tailTip}, {-25, 7 + tailTip}};
+  constexpr Point body[] = {{17, 0}, {8, -4}, {-2, -5}, {-9, -3}, {-16, 0}, {-8, 3}, {5, 4}, {13, 2}};
+  constexpr Point dorsal[] = {{-4, -3}, {1, -8}, {6, -4}};
+  constexpr Point flank[] = {{-11, 1}, {-3, 2}, {5, 2}, {13, 1}};
+  n.fill(center, tail, kOceanBlue);
+  n.fill(center, dorsal, kFinViolet);
+  n.fill(center, body, kOceanBlue);
+  n.path(center, flank, silver);
+  n.dot(center + Point{10, -1}, kWhite);
+}
+
+void drawSchool(Neon& canvas, float time) {
   for (int i = 0; i < 5; ++i) {
-    const float x = fmodf(spreadX(100) - kWorldLeft + time * 22 + i * 25, span) - 26 + kWorldLeft;
-    const float y = spreadY(40) + 10 * sinf(time * 0.9f + i * 0.75f) + i % 2 * 15;
-    const Point center{x, y};
+    const FishRoute route{45.0f + i * 31, 37.0f + i * 8, 18, 0x991du + 137u * i, i % 2 == 0};
+    const FishPose pose = followFishRoute(route, time, time * (19 + (i * 5) % 7));
+    const Point center = pose.center;
+    Neon neon = canvas.mirroredAt(center.x, !pose.right);
     const float flick = 1.4f * sinf(time * 9 + i);
     const Point tail[] = {{-5, 0}, {-10, -3 + flick}, {-10, 3 + flick}, {-5, 0}};
     neon.oval(center, 5, 2, kDeepTeal);
@@ -565,14 +651,6 @@ Point interpolate(Point a, Point b, float amount) {
 
 // Sample a short seeded route directly from animation time. A skipped frame cannot
 // change the next destination or leave a foot between two locomotion states.
-unsigned routeHash(unsigned seed) {
-  seed ^= seed >> 16;
-  seed *= 0x7feb352du;
-  seed ^= seed >> 15;
-  seed *= 0x846ca68bu;
-  return seed ^ (seed >> 16);
-}
-
 // Ease into and out of a route, keeping a constant speed between stride cycles.
 float travelPhase(float t) {
   constexpr float ramp = 0.10f;
@@ -746,7 +824,7 @@ Encounter encounter(float time) {
   const float notice = gesture(b, 0.65f, 1.15f, 6.5f, 7.1f);
   const float reach = gesture(b, 1.3f, 2.2f, 2.7f, 3.55f);
   const float follow = gesture(b, 2.3f, 4.5f, 6.3f, 7.3f);
-  const Point fish = fishCenter(time, sampleSwim(time, kLongFishRhythm).distance);
+  const Point fish = longFishPose(time, sampleSwim(time, kLongFishRhythm).distance).center;
   const Point pEyes = patrick.body + Point{91, -11 + 185};
   const Point sEyes = sponge.body + Point{154, -13 + 184};
   const Point anchor = actorMotion(fminf(t, 25.2f), start + (patrickFirst ? next : 0), sd, !patrickFirst && miss, choice ^ 0x7215u, false).body;
@@ -1025,6 +1103,7 @@ void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events) {
   drawAngelfish(neon, time);
   drawClownfish(neon, time);
   drawReefFish(neon, time);
+  drawFastFish(neon, time);
   drawFish(neon, time);
   drawJelly(neon, {spreadX(183) + 13 * sinf(time * 0.55f), spreadY(104) + 7 * sinf(time * 1.4f)}, Jelly::Violet, 15, time * 3);
   drawJelly(neon, {swimX(time, 23, 6), spreadY(92) + 12 * sinf(time * 0.72f)}, Jelly::Gold, 8, time * 2);
