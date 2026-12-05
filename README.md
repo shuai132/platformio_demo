@@ -4,6 +4,38 @@
 鱼游过屏幕边缘时，越过边缘的部分会从另一侧继续出现。
 每帧先在 TFT_eSprite 缓冲区绘制，再整屏刷新。
 
+## PC 实时模拟与动画移植
+
+M1s Dock Linux 和 PC 模拟器直接编译同一份 [C++11 动画库](lib/AquariumScene/src/aquarium_scene.h)。模拟器需要 CMake、C++ 编译器和 SDL2 开发包。在项目根目录执行：
+
+```sh
+cmake -S tools/aquarium-sim -B .pio/aquarium-sim -DCMAKE_BUILD_TYPE=Release
+cmake --build .pio/aquarium-sim --config Release
+.pio/aquarium-sim/aquarium-sim
+```
+
+Windows 使用 Visual Studio 的多配置构建时运行 `.pio/aquarium-sim/Release/aquarium-sim.exe`。空格切换暂停，左右方向键逐帧前进或后退，H 触发鱼钩，R 回到开头，Esc 关闭。调试时定格在同一帧就能重复比对动作。
+
+动画库接收调用方提供的、紧密排列的本机字节序 RGB565 缓冲区，以及从零开始的秒数。时间相同会得到相同画面。默认画布为 280×240；移植到小屏时，给整个目标统一定义 `AQUARIUM_FRAME_WIDTH` 和 `AQUARIUM_FRAME_HEIGHT`，渲染器会按比例居中绘制。240×135 的像素缓冲区占 64,800 字节，240×240 占 115,200 字节。渲染直接写入目标缓冲区，适配层负责计时、发送像素和面板所需的字节序。
+
+```cpp
+#include <aquarium_scene.h>
+
+static uint16_t pixels[aquarium::kWidth * aquarium::kHeight];
+aquarium::Events events;
+
+void onHookTriggered(float seconds) {
+  events.triggerHook(seconds);
+}
+
+void draw(float seconds) {
+  aquarium::renderFrame(pixels, seconds, events);
+  // 将 pixels 发送给屏幕。异步 DMA 完成后再复用缓冲区。
+}
+```
+
+使用双参数入口 `aquarium::renderFrame(pixels, seconds)` 会自动安排鱼钩事件：首次在第 18 秒触发，之后每隔 57 秒触发。三参数入口由应用控制事件，传入默认构造的 `Events` 即可关闭定时鱼钩。两种入口都支持跳帧。M1s Dock Linux 的启动和烧录方式见[板级说明](boards/m1s_dock/linux/README.md)。
+
 ## M5StickC Plus2
 
 使用内置 240 × 135 屏幕，目标帧率为 60 FPS。
