@@ -7,4 +7,15 @@ PACKAGES:
  - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
 
 RAM:   [=         ]   7.7% (used 25088 bytes from 327680 bytes)
-Flash: [==        ]  16.1% (used 327701 bytes from 2031616 bytes)
+Flash: [==        ]  16.1% (used 327721 bytes from 2031616 bytes)
+
+# ESP32C3_NODEMCU_ST7789
+
+PLATFORM: Espressif 32 (6.11.0) > Espressif ESP32-C3-DevKitM-1
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+
+RAM:   [=         ]   5.5% (used 17872 bytes from 327680 bytes)
+Flash: [==        ]  22.8% (used 298714 bytes from 1310720 bytes)

@@ -1,10 +1,14 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
-#include <Wire.h>
 #include <math.h>
+
+#ifdef AQUARIUM_M5STICK_PLUS2
+#include <Wire.h>
+#endif
 
 namespace {
 
+#ifdef AQUARIUM_M5STICK_PLUS2
 constexpr int kPowerHoldPin = 4;
 constexpr int kFeedButtonPin = 37;
 constexpr int kNightButtonPin = 39;
@@ -17,23 +21,32 @@ constexpr uint8_t kImuWhoAmI = 0x75;
 constexpr uint8_t kImuPower = 0x6B;
 constexpr uint8_t kImuAccelConfig = 0x1C;
 constexpr uint8_t kImuAccelX = 0x3B;
+constexpr uint32_t kFrameIntervalUs = 16667;
+constexpr int kDisplayRotation = 1;
+#else
+constexpr uint32_t kFrameIntervalUs = 33333;
+constexpr int kDisplayRotation = 0;
+#endif
+
+constexpr int kFrameHeight = kDisplayRotation % 2 == 0 ? TFT_HEIGHT : TFT_WIDTH;
 constexpr int kFloorHeight = 12;
 constexpr int kVisitorMargin = 87;
 constexpr float kVisitorSpeed = 26;
 constexpr int kRayDepth = 92;
-constexpr uint32_t kFrameIntervalUs = 16667;
 constexpr float kFullTurn = 6.2831853f;
 constexpr uint8_t kDither[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 
 TFT_eSPI display;
 TFT_eSprite frame(&display);
-uint16_t waterPattern[TFT_WIDTH - kFloorHeight][4];
+uint16_t waterPattern[kFrameHeight - kFloorHeight][4];
 uint16_t lightPattern[kRayDepth][4];
 uint32_t animationStart;
 uint32_t lastFrame;
 bool frameReady;
-bool imuReady;
 bool nightMode;
+
+#ifdef AQUARIUM_M5STICK_PLUS2
+bool imuReady;
 bool gravityReady;
 bool shakeArmed = true;
 uint32_t lastShake;
@@ -51,6 +64,12 @@ struct Button {
 };
 Button feedButton;
 Button nightButton;
+#endif
+
+int scaleDepth(int depth) {
+  constexpr int kOriginalWaterHeight = 135 - kFloorHeight;
+  return depth * (kFrameHeight - kFloorHeight) / kOriginalWaterHeight;
+}
 
 struct Fish {
   float x;
@@ -97,6 +116,7 @@ constexpr float kFoodFloatTime = 1.8f;
 constexpr float kBiteDuration = 0.62f;
 constexpr float kBiteCooldown = 1.1f;
 
+#ifdef AQUARIUM_M5STICK_PLUS2
 bool readImu(uint8_t reg, uint8_t count) {
   Wire.beginTransmission(kImuAddress);
   Wire.write(reg);
@@ -180,10 +200,15 @@ void updateMotion(uint32_t now, float seconds) {
     lastShake = now;
   }
 }
+#endif
 
 void moveFood(float seconds) {
+#ifdef AQUARIUM_M5STICK_PLUS2
   // The sensor's long axis is horizontal in landscape.
   const float tilt = constrain(gravity.y, -1.0f, 1.0f);
+#else
+  constexpr float tilt = 0;
+#endif
   for (Food& pellet : pellets) {
     if (pellet.active) {
       pellet.age += seconds;
@@ -333,7 +358,7 @@ void drawJellyfish(uint32_t now) {
     const float phase = (now % 3200) * kFullTurn / 3200 + i * 2.1f;
     // Even spacing keeps the offscreen segment from hiding the whole group.
     const int x = static_cast<int>((now / 92 + i * travel / count + 44) % travel) - margin;
-    const int y = 29 + i * 25 + lroundf(5 * sinf(phase));
+    const int y = scaleDepth(29 + i * 25) + lroundf(5 * sinf(phase));
     const int radius = 10 + i + lroundf(2 * cosf(phase));
     const Palette& color = nightMode ? nighttime[i] : daytime[i];
 
@@ -365,7 +390,7 @@ void moveVisitor(float seconds) {
     if (visitor.wait <= 0) {
       const int direction = random(0, 2) == 0 ? -1 : 1;
       const int start = direction > 0 ? -kVisitorMargin : width + kVisitorMargin;
-      visitor = {static_cast<float>(start), 0, 0, static_cast<int>(random(53, 71)), direction, true};
+      visitor = {static_cast<float>(start), 0, 0, scaleDepth(random(53, 71)), direction, true};
     }
     return;
   }
@@ -574,22 +599,32 @@ void drawFrame(uint32_t now, float seconds) {
 }  // namespace
 
 void setup() {
+#ifdef AQUARIUM_M5STICK_PLUS2
   // Keep the device powered when it runs from the battery.
   pinMode(kPowerHoldPin, OUTPUT);
   digitalWrite(kPowerHoldPin, HIGH);
   pinMode(kFeedButtonPin, INPUT);
   pinMode(kNightButtonPin, INPUT);
+#endif
   Serial.begin(115200);
+#ifdef AQUARIUM_M5STICK_PLUS2
   imuReady = startImu();
   Serial.println(imuReady ? "Tilt sensor ready" : "Tilt sensor unavailable");
+#endif
 
   display.init();
-  display.setRotation(1);
+  display.setRotation(kDisplayRotation);
   frameReady = frame.createSprite(display.width(), display.height()) != nullptr;
   if (frameReady) {
+    for (Fish& swimmer : fish) {
+      swimmer.depth = scaleDepth(swimmer.depth);
+      swimmer.y = swimmer.depth;
+    }
     prepareWaterPattern();
     animationStart = millis();
+#ifdef AQUARIUM_M5STICK_PLUS2
     lastShake = animationStart - kShakeCooldownMs;
+#endif
     lastFrame = micros();
     drawFrame(0, 0);
     Serial.println("Aquarium ready");
@@ -606,6 +641,7 @@ void loop() {
   const uint32_t elapsed = now - lastFrame;
   if (frameReady) {
     const uint32_t nowMs = millis();
+#ifdef AQUARIUM_M5STICK_PLUS2
     if (buttonJustPressed(feedButton, kFeedButtonPin, nowMs)) {
       scatterFood(1);
     }
@@ -613,10 +649,13 @@ void loop() {
       nightMode = !nightMode;
       prepareWaterPattern();
     }
+#endif
     if (elapsed >= kFrameIntervalUs) {
       lastFrame = now;
       const float seconds = fminf(elapsed / 1000000.0f, 0.1f);
+#ifdef AQUARIUM_M5STICK_PLUS2
       updateMotion(nowMs, seconds);
+#endif
       drawFrame(nowMs - animationStart, seconds);
     }
   }
