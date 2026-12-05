@@ -82,8 +82,8 @@ constexpr Ink kOrange({255, 165, 105});
 
 class Neon {
  public:
-  explicit Neon(uint16_t* pixels, uint16_t background = 1) : pixels_(pixels) {
-    std::fill_n(pixels_, aquarium::kWidth * aquarium::kHeight, background);
+  explicit Neon(uint16_t* pixels) : pixels_(pixels) {
+    std::fill_n(pixels_, aquarium::kWidth * aquarium::kHeight, uint16_t{0});
   }
 
   Neon mirroredAt(float x, bool mirror) const {
@@ -649,7 +649,6 @@ Point interpolate(Point a, Point b, float amount) {
   return {a.x + (b.x - a.x) * amount, a.y + (b.y - a.y) * amount};
 }
 
-#ifdef AQUARIUM_DEPTH_PREVIEW
 struct DepthVertex {
   float x, y, z;
 };
@@ -787,8 +786,6 @@ void drawApproachingFish(Neon& neon, const DepthPass& pass) {
     neon.line(center + camera.project({20, 1.5f, -2}).point, center + camera.project({20, 1.5f, 2}).point, kDarkEye);
   }
 }
-#endif
-
 // Sample a short seeded route directly from animation time. A skipped frame cannot
 // change the next destination or leave a foot between two locomotion states.
 // Ease into and out of a route, keeping a constant speed between stride cycles.
@@ -1234,19 +1231,14 @@ void aquarium::renderFrame(uint16_t* pixels, float time) {
   renderFrame(pixels, time, scheduledEvents(time));
 }
 
-namespace {
-
-template <bool depthPreview>
-void renderScene(uint16_t* pixels, float time, const aquarium::Events& events) {
-  Neon neon(pixels, depthPreview ? 0 : 1);
+void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events) {
+  Neon neon(pixels);
   drawWater(neon, time);
   drawSchool(neon, time);
   drawSurfaceSwimmers(neon, time);
-#ifdef AQUARIUM_DEPTH_PREVIEW
-  const DepthPass approach = depthPreview ? selectDepthPass(time) : DepthPass{};
+  const DepthPass approach = selectDepthPass(time);
   const bool showApproach = approach.active && approach.phase >= 0 && approach.phase < 8.5f;
   if (showApproach && approach.phase < 3.15f) drawApproachingFish(neon, approach);
-#endif
   drawKelp(neon, time);
   drawAngelfish(neon, time);
   drawClownfish(neon, time);
@@ -1276,20 +1268,6 @@ void renderScene(uint16_t* pixels, float time, const aquarium::Events& events) {
     neon.ring(scene.bubble, scene.radius, scene.radius, kCurrent, 16);
     neon.arc(scene.bubble, scene.radius, scene.radius, 1.12f * kPi, 1.48f * kPi, kWhite, 6);
   }
-#ifdef AQUARIUM_DEPTH_PREVIEW
   // By the time the fish switches layers it has cleared the kelp tips.
   if (showApproach && approach.phase >= 3.15f) drawApproachingFish(neon, approach);
-#endif
 }
-
-}  // namespace
-
-void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events) {
-  renderScene<false>(pixels, time, events);
-}
-
-#ifdef AQUARIUM_DEPTH_PREVIEW
-void aquarium::renderDepthFrame(uint16_t* pixels, float time, const Events& events) {
-  renderScene<true>(pixels, time, events);
-}
-#endif
