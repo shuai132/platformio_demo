@@ -59,4 +59,11 @@ export CONFIG_TOOLPREFIX="$PWD/.pio/m1s/toolchain/bin/riscv64-unknown-elf-"
 make -C boards/m1s_dock -j4 otg
 ```
 
+也可以在 IDE 中单独打开 `boards/m1s_dock` 作为 CMake 工程，构建 `firmware` 目标。此入口需要 CMake 3.16 和 Python 3.9 或更新版本，调用同一个 SDK Makefile。
+
+```sh
+cmake -S boards/m1s_dock -B .pio/m1s/cmake
+cmake --build .pio/m1s/cmake --target firmware
+```
+
 固件生成在 `.pio/m1s/build/d0fw.bin`。保持 USB 连接到板子的 OTG 口，按住两颗侧边用户按键并短按 RST，松开 RST 后再松开侧键。虚拟盘出现后，将 `d0fw.bin` 复制到盘根目录，等待烧录完成。[Sipeed M1s Dock 上手指南](https://wiki.sipeed.com/hardware/zh/maix/m1s/other/start.html)
