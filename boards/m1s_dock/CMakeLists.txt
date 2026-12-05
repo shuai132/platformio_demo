@@ -15,6 +15,8 @@ add_custom_target(firmware ALL
     BYPRODUCTS "${M1S_DOCK_OUTPUT_DIR}/d0fw.bin"
     SOURCES
         "${AQUARIUM_SOURCE_DIR}/src/main.cpp"
+        "${AQUARIUM_SOURCE_DIR}/lib/AquariumScene/src/aquarium_scene.cpp"
+        "${AQUARIUM_SOURCE_DIR}/lib/AquariumScene/src/aquarium_scene.h"
         aquarium/dock_frame.h
         aquarium/dock_runtime.c
         aquarium/bouffalo.mk

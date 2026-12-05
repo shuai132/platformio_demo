@@ -1,12 +1,19 @@
 # TFT 鱼缸
 
-六条鱼以不同速度来回穿过画面，背景有上浮的气泡和摆动的水草。
-鱼游过屏幕边缘时，越过边缘的部分会从另一侧继续出现。
-每帧先在 TFT_eSprite 缓冲区绘制，再整屏刷新。
+深色海底里有游鱼、气泡和摆动的海草，海绵宝宝和派大星会追赶水母，鱼钩也会定时出现。
+各平台使用同一套 RGB565 动画，按屏幕尺寸等比居中。目标帧率为 20 FPS，实际帧率取决于渲染和屏幕传输速度。
+
+| 平台 | 分辨率 | 构建入口 |
+| --- | --- | --- |
+| M5StickC Plus2（ESP32） | 240×135 | PlatformIO `M5STICK_PLUS2` |
+| ESP32-C3 NodeMCU + ST7789 | 240×240 | PlatformIO `ESP32C3_NODEMCU_ST7789` |
+| M1s Dock FreeRTOS | 280×240 | PlatformIO `M1S_DOCK` |
+| M1s Dock Linux | 280×240 | [Linux 镜像构建](boards/m1s_dock/linux/README.md) |
+| PC 模拟器 | 280×240 | [SDL2 模拟器](#pc-实时模拟与动画移植) |
 
 ## PC 实时模拟与动画移植
 
-M1s Dock Linux 和 PC 模拟器直接编译同一份 [C++11 动画库](lib/AquariumScene/src/aquarium_scene.h)。模拟器需要 CMake、C++ 编译器和 SDL2 开发包。在项目根目录执行：
+固件、M1s Dock Linux 和 PC 模拟器直接编译同一份 [C++11 动画库](lib/AquariumScene/src/aquarium_scene.h)。模拟器需要 CMake、C++ 编译器和 SDL2 开发包。在项目根目录执行：
 
 ```sh
 cmake -S tools/aquarium-sim -B .pio/aquarium-sim -DCMAKE_BUILD_TYPE=Release
@@ -38,12 +45,7 @@ void draw(float seconds) {
 
 ## M5StickC Plus2
 
-使用内置 240 × 135 屏幕，目标帧率为 60 FPS。
-
-- 三只水母昼夜轮流漂过，画面里始终有水母。按侧面的 B 键切换白天和夜游，夜里鱼变成剪影，水母发光更明显。
-- 按正面的 A 键撒一颗鱼食，短促地晃一下会撒出七颗。轻轻左右倾斜，鱼食会往较低的一侧漂。
-- 鱼食先漂约 1.8 秒，鱼群会提前追上，吃到时会冒出金色光点。
-- 大鱼偶尔从背景游过，小鱼会加速散开，等它游远再慢慢回到各自的路线。
+使用内置 240×135 屏幕。按正面的 A 键或短促地晃一下设备，可以立即触发鱼钩。
 
 ```sh
 pio run -e M5STICK_PLUS2
@@ -52,7 +54,7 @@ pio run -e M5STICK_PLUS2 -t upload
 
 ## ESP32-C3 NodeMCU + 1.3 英寸 ST7789
 
-使用 4 MB Flash 的 ESP32-C3 NodeMCU 和 240 × 240 的 SPI ST7789 模块。上电后自动播放白天鱼缸动画，屏幕 SPI 时钟为 10 MHz。按键投喂、夜游切换和体感交互由 M5StickC Plus2 提供。
+使用 4 MB Flash 的 ESP32-C3 NodeMCU 和 240×240 的 SPI ST7789 模块。上电后自动播放动画和定时鱼钩。屏幕 SPI 时钟为 10 MHz，每次整屏传输的理论耗时约 92 毫秒。
 
 | 屏幕丝印 | NodeMCU |
 | --- | --- |

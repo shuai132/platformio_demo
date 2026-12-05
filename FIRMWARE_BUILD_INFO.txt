@@ -6,8 +6,8 @@ PACKAGES:
  - tool-esptoolpy @ 1.40501.0 (4.5.1)
  - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
 
-RAM:   [=         ]   7.7% (used 25088 bytes from 327680 bytes)
-Flash: [==        ]  16.1% (used 327845 bytes from 2031616 bytes)
+RAM:   [===       ]  26.6% (used 87000 bytes from 327680 bytes)
+Flash: [==        ]  17.0% (used 344741 bytes from 2031616 bytes)
 
 # ESP32C3_NODEMCU_ST7789
 
@@ -17,8 +17,8 @@ PACKAGES:
  - tool-esptoolpy @ 1.40501.0 (4.5.1)
  - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
 
-RAM:   [=         ]   5.5% (used 17872 bytes from 327680 bytes)
-Flash: [==        ]  22.8% (used 298708 bytes from 1310720 bytes)
+RAM:   [====      ]  39.5% (used 129448 bytes from 327680 bytes)
+Flash: [==        ]  24.7% (used 324342 bytes from 1310720 bytes)
 
 # M1S_DOCK
 
@@ -28,5 +28,5 @@ PACKAGES:
  - FreeRTOS @ 10.2.1
  - Xuantie-900 elf newlib gcc @ V2.6.1 B-20220906 (10.2.0)
 
-RAM (data + bss): 183772 bytes
-Flash (D0FW partition): 190156 bytes from 2097152 bytes
+RAM (data + bss): 180444 bytes
+Flash (D0FW partition): 223268 bytes from 2097152 bytes
