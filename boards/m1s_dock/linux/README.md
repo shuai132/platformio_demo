@@ -22,6 +22,15 @@ make -C boards/m1s_dock/linux image
 
 板子已刷入官方 Linux Demo 时，将 UART 口连到电脑，按住 BOOT、短按 RST 后松开 BOOT。在 DevCube 的 **IoT → Single Download** 中把 `.pio/m1s-linux/build/m1s-dock-linux.bin` 写到 Flash 地址 `0xD2000`。镜像包含 Demo 的 OpenSBI、新编译的内核和设备树，以及加了 `/aquarium` 的 Demo 根文件系统。
 
+也可用命令行烧录并在校验后自动复位。进入下载模式后，将下面的串口名换成实际的 BL808 下载串口。
+
+```sh
+python3 -m pip install bflb-iot-tool==1.10.0
+python3 boards/m1s_dock/linux/flash-image.py .pio/m1s-linux/build/m1s-dock-linux.bin /dev/cu.usbmodemXXXXX
+```
+
+默认更新 Linux 和根文件系统。若只更新设备树，可追加 `--part dtb`；`--part kernel` 更新设备树和内核所在的镜像段，`--part rootfs` 只更新根文件系统。脚本启用 `cpu_reset_after_load`，刷完后鱼缸随 Linux 自动启动。
+
 复位时，Linux 内核日志同时输出到 UART 和板载屏。板载屏在驱动初始化后显示文字。BusyBox 的系统初始化完成后立即启动 `/aquarium` 接管画面。C906 串口保持 2000000 波特率，可照常登录。
 
 ```sh
