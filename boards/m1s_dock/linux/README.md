@@ -39,4 +39,4 @@ ps | grep '[a]quarium'
 
 色条从左到右应为红、绿、蓝、白。
 
-板载屏的 SPI1 像素写入使用 DMA2 的通道 0 和 1，时钟为 40 MHz。小传输和 DMA 回退使用 20 MHz 的中断路径。可在 `/sys/kernel/debug/bflb-spi/30008000.spi/stats` 查看 DMA 传输次数和字节数，也可用 `dmesg | grep 'SPI1 DMA'` 查看启用和回退信息。
+板载屏的 SPI1 像素写入使用 DMA2 的通道 0 和 1，时钟为 80 MHz。小传输和 DMA 回退使用 20 MHz 的中断路径。可在 `/sys/kernel/debug/bflb-spi/30008000.spi/stats` 查看 DMA 传输次数和字节数，也可用 `dmesg | grep 'SPI1 DMA'` 查看启用和回退信息。
