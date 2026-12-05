@@ -252,6 +252,30 @@ void drawKelp(Neon& n, float time) {
         n.line(root + Point{0.18f * width, -2}, root + Point{0.78f * width, -10}, kTeal);
       }
   }
+
+  constexpr Ink amber({229, 164, 93}), coral({234, 131, 145});
+  struct Tuft {
+    Point root;
+    float height;
+    int leaves;
+  };
+  constexpr Tuft tufts[] = {{{78, 241}, 16, 3}, {{117, 240}, 25, 5}, {{142, 241}, 11, 3}, {{176, 240}, 20, 4}};
+  for (const auto& tuft : tufts) {
+    const float current = sinf(time * 1.2f + tuft.root.x * 0.09f);
+    for (int j = 0; j < tuft.leaves; ++j) {
+      const float fan = 2.0f * j / (tuft.leaves - 1) - 1;
+      const float h = tuft.height * (1 - 0.4f * fabsf(fan));
+      const float x = fan * h * 0.68f + current * 2;
+      const Point tip{x, -h};
+      const Point leaf[] = {{fan * 2, 0}, {x * 0.28f - 2, -h * 0.42f},
+                            {x * 0.72f - 1, -h * 0.78f}, tip,
+                            {x * 0.66f + 2, -h * 0.64f}, {x * 0.28f + 1, -h * 0.23f}};
+      n.fill(tuft.root, leaf, j % 2 ? deep : jade);
+      if (tuft.height >= 20 && (j == 1 || j == tuft.leaves - 1)) {
+        n.oval(tuft.root + tip, 1, 1, j == 1 ? coral : amber);
+      }
+    }
+  }
 }
 
 // Wrap only after the tail has cleared the panel.
