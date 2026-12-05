@@ -9,11 +9,18 @@
 | ESP32-C3 NodeMCU + ST7789 | 240×240 | PlatformIO `ESP32C3_NODEMCU_ST7789` |
 | M1s Dock FreeRTOS | 280×240 | PlatformIO `M1S_DOCK` |
 | M1s Dock Linux | 280×240 | [Linux 镜像构建](boards/m1s_dock/linux/README.md) |
-| PC 模拟器 | 280×240 | [SDL2 模拟器](#pc-实时模拟与动画移植) |
+| PC 模拟器 | 280×240 | [PlatformIO `AQUARIUM_SIM` / CMake](#pc-实时模拟与动画移植) |
 
 ## PC 实时模拟与动画移植
 
 固件、M1s Dock Linux 和 PC 模拟器直接编译同一份 [C++11 动画库](lib/AquariumScene/src/aquarium_scene.h)。模拟器需要 CMake、C++ 编译器和 SDL2 开发包。在项目根目录执行：
+
+```sh
+pio run -e AQUARIUM_SIM -t aquarium-sim
+.pio/build/AQUARIUM_SIM/cmake/aquarium-sim
+```
+
+也可以直接使用 CMake：
 
 ```sh
 cmake -S tools/aquarium-sim -B .pio/aquarium-sim -DCMAKE_BUILD_TYPE=Release
@@ -21,7 +28,7 @@ cmake --build .pio/aquarium-sim --config Release
 .pio/aquarium-sim/aquarium-sim
 ```
 
-Windows 使用 Visual Studio 的多配置构建时运行 `.pio/aquarium-sim/Release/aquarium-sim.exe`。空格切换暂停，左右方向键逐帧前进或后退，H 触发鱼钩，R 回到开头，Esc 关闭。调试时定格在同一帧就能重复比对动作。
+Windows 使用 Visual Studio 的多配置构建时，从对应构建目录的 `Release/` 子目录运行 `aquarium-sim.exe`。空格切换暂停，左右方向键逐帧前进或后退，H 触发鱼钩，R 回到开头，Esc 关闭。调试时定格在同一帧就能重复比对动作。
 
 动画库接收调用方提供的、紧密排列的本机字节序 RGB565 缓冲区，以及从零开始的秒数。同一尺寸和时间会得到相同画面。默认画布为 280×240。移植时给整个目标统一定义 `AQUARIUM_FRAME_WIDTH` 和 `AQUARIUM_FRAME_HEIGHT`，渲染器会按宽高比扩展可见的水域。240×135 的像素缓冲区占 64,800 字节，240×240 占 115,200 字节。渲染直接写入目标缓冲区，适配层负责计时、发送像素和面板所需的字节序。
 
