@@ -49,6 +49,7 @@
 		reg = <0 0x30008000 0 0x1000>, <0 0x30001000 0 0x1000>;
 		reg-names = "spi", "dma";
 		bflb,dma-channels = <0 1>;
+		bflb,dma-32bit;
 		interrupt-parent = <&intc>;
 		interrupts = <23>;
 		clocks = <&spi_clk>;

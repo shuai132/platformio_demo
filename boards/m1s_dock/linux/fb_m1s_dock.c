@@ -34,6 +34,8 @@ static int dock_write_vmem(struct fbtft_par *par, size_t offset, size_t len)
 {
 	const u16 *source = (u16 *)(par->info->screen_buffer + offset);
 	__be16 *snapshot = par->txbuf.buf;
+	bool timed = par->debug & DEBUG_TIME_EACH_UPDATE;
+	u64 started = 0, snapped = 0;
 	size_t pos;
 	int ret;
 
@@ -41,12 +43,16 @@ static int dock_write_vmem(struct fbtft_par *par, size_t offset, size_t len)
 		return -EINVAL;
 
 	/* Snapshot fbcon drawing and userspace writes before sending scanlines. */
+	if (timed)
+		started = ktime_get_ns();
 	console_lock();
 	mutex_lock(&par->vmem_lock);
 	for (pos = 0; pos < len / sizeof(*source); pos++)
 		snapshot[pos] = cpu_to_be16(source[pos]);
 	mutex_unlock(&par->vmem_lock);
 	console_unlock();
+	if (timed)
+		snapped = ktime_get_ns();
 
 	gpiod_set_value_cansleep(par->gpio.dc, 1);
 	for (pos = 0; pos < len; pos += DOCK_TRANSFER_SIZE) {
@@ -55,6 +61,10 @@ static int dock_write_vmem(struct fbtft_par *par, size_t offset, size_t len)
 		if (ret < 0)
 			return ret;
 	}
+	if (timed)
+		dev_info(par->info->dev, "Display phases: %zu bytes, snapshot %llu us, SPI %llu us\n",
+			 len, div_u64(snapped - started, 1000),
+			 div_u64(ktime_get_ns() - snapped, 1000));
 	return 0;
 }
 

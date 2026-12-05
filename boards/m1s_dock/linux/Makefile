@@ -19,6 +19,8 @@ kernel:
 		patch -p1 < "$(BOARD_DIR)/fbtft-vmem-lock.patch")
 	cd "$(KERNEL_SRC)" && (grep -q 'spi-bflb-dma.h' drivers/spi/spi-bflb.c || \
 		patch -p1 < "$(BOARD_DIR)/bl808-spi-dma.patch")
+	cd "$(KERNEL_SRC)" && (grep -q 'dma_limit_40mhz' drivers/spi/spi-bflb.c || \
+		patch -p1 < "$(BOARD_DIR)/bl808-spi-dma-profile.patch")
 	cmp -s "$(BOARD_DIR)/spi-bflb-dma.h" "$(KERNEL_SRC)/drivers/spi/spi-bflb-dma.h" || \
 		cp "$(BOARD_DIR)/spi-bflb-dma.h" "$(KERNEL_SRC)/drivers/spi/"
 	cmp -s "$(BOARD_DIR)/fb_m1s_dock.c" "$(KERNEL_SRC)/drivers/staging/fbtft/fb_m1s_dock.c" || \
