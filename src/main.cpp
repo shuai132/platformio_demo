@@ -1,5 +1,9 @@
+#ifdef AQUARIUM_M1S_DOCK
+#include "dock_frame.h"
+#else
 #include <Arduino.h>
 #include <TFT_eSPI.h>
+#endif
 #include <math.h>
 
 #ifdef AQUARIUM_M5STICK_PLUS2
@@ -28,7 +32,11 @@ constexpr uint32_t kFrameIntervalUs = 33333;
 constexpr int kDisplayRotation = 0;
 #endif
 
+#ifdef AQUARIUM_M1S_DOCK
+constexpr int kFrameHeight = kDockHeight;
+#else
 constexpr int kFrameHeight = kDisplayRotation % 2 == 0 ? TFT_HEIGHT : TFT_WIDTH;
+#endif
 constexpr int kFloorHeight = 12;
 constexpr int kVisitorMargin = 87;
 constexpr float kVisitorSpeed = 26;
@@ -36,13 +44,19 @@ constexpr int kRayDepth = 92;
 constexpr float kFullTurn = 6.2831853f;
 constexpr uint8_t kDither[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 
+#ifdef AQUARIUM_M1S_DOCK
+DockFrame frame;
+#else
 TFT_eSPI display;
 TFT_eSprite frame(&display);
+#endif
 uint16_t waterPattern[kFrameHeight - kFloorHeight][4];
 uint16_t lightPattern[kRayDepth][4];
 uint32_t animationStart;
 uint32_t lastFrame;
+#ifndef AQUARIUM_M1S_DOCK
 bool frameReady;
+#endif
 bool nightMode;
 
 #ifdef AQUARIUM_M5STICK_PLUS2
@@ -223,8 +237,8 @@ void moveFood(float seconds) {
 }
 
 uint16_t spriteColor(int red, int green, int blue) {
-  // TFT_eSprite stores 16-bit pixels in SPI byte order.
-  const uint16_t color = display.color565(red, green, blue);
+  // Framebuffers store RGB565 pixels in SPI byte order.
+  const uint16_t color = ((red & 0xF8) << 8) | ((green & 0xFC) << 3) | (blue >> 3);
   return static_cast<uint16_t>((color << 8) | (color >> 8));
 }
 
@@ -593,11 +607,51 @@ void drawFrame(uint32_t now, float seconds) {
     }
   }
   drawFood();
+#ifdef AQUARIUM_M1S_DOCK
+  frame.present();
+#else
   frame.pushSprite(0, 0);
+#endif
+}
+
+void startAnimation(uint32_t startMs, uint32_t startUs) {
+  for (Fish& swimmer : fish) {
+    swimmer.depth = scaleDepth(swimmer.depth);
+    swimmer.y = swimmer.depth;
+  }
+  prepareWaterPattern();
+  animationStart = startMs;
+#ifdef AQUARIUM_M5STICK_PLUS2
+  lastShake = animationStart - kShakeCooldownMs;
+#endif
+  lastFrame = startUs;
+  drawFrame(0, 0);
 }
 
 }  // namespace
 
+#ifdef AQUARIUM_M1S_DOCK
+extern "C" void aquarium_start() {
+  if (!dock_display_init()) {
+    puts("LCD initialization failed");
+    return;
+  }
+  const uint32_t startUs = dock_micros();
+  startAnimation(0, startUs);
+  puts("Aquarium ready");
+  uint64_t animationUs = 0;
+  while (true) {
+    const uint32_t now = dock_micros();
+    const uint32_t elapsed = now - lastFrame;
+    if (elapsed >= kFrameIntervalUs) {
+      lastFrame = now;
+      animationUs += elapsed;
+      drawFrame(animationUs / 1000, fminf(elapsed / 1000000.0f, 0.1f));
+    }
+    dock_yield();
+  }
+}
+#else
 void setup() {
 #ifdef AQUARIUM_M5STICK_PLUS2
   // Keep the device powered when it runs from the battery.
@@ -616,17 +670,7 @@ void setup() {
   display.setRotation(kDisplayRotation);
   frameReady = frame.createSprite(display.width(), display.height()) != nullptr;
   if (frameReady) {
-    for (Fish& swimmer : fish) {
-      swimmer.depth = scaleDepth(swimmer.depth);
-      swimmer.y = swimmer.depth;
-    }
-    prepareWaterPattern();
-    animationStart = millis();
-#ifdef AQUARIUM_M5STICK_PLUS2
-    lastShake = animationStart - kShakeCooldownMs;
-#endif
-    lastFrame = micros();
-    drawFrame(0, 0);
+    startAnimation(millis(), micros());
     Serial.println("Aquarium ready");
   } else {
     Serial.println("Frame buffer unavailable");
@@ -661,3 +705,4 @@ void loop() {
   }
   delay(1);
 }
+#endif
