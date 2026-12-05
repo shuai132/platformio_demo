@@ -1,0 +1,9 @@
+{
+  "name": "m1s-dock-make",
+  "title": "Sipeed M1s Dock (BL808)",
+  "description": "Builds the M1s Dock D0 firmware with the project's Sipeed SDK Makefile.",
+  "version": "1.0.0",
+  "engines": {
+    "platformio": "^6"
+  }
+}

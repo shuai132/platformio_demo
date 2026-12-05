@@ -43,7 +43,15 @@ pio run -e ESP32C3_NODEMCU_ST7789 -t upload
 
 BL808 的 C906（D0）核心驱动板载 1.69 英寸 ST7789V 屏幕，分辨率为 280 × 240，启动后自动播放鱼缸动画。使用原厂 E907 固件提供启动、背光控制和 OTG 烧录功能。
 
-此板使用 Sipeed 的 FreeRTOS SDK。下面的命令在项目根目录执行，需要 Linux x86_64、GNU Make，以及已解压的玄铁 ELF/Newlib 工具链。这里使用 SDK `bf7e689cf49d57dd529e2492e5264ef602ed5b3c` 和玄铁工具链 V2.6.1。[Sipeed SDK](https://github.com/sipeed/M1s_BL808_SDK/tree/bf7e689cf49d57dd529e2492e5264ef602ed5b3c) [玄铁工具链下载](https://occ-oss-prod.oss-cn-hangzhou.aliyuncs.com/resource//1663142243961/Xuantie-900-gcc-elf-newlib-x86_64-V2.6.1-20220906.tar.gz)
+此板使用 Sipeed 的 FreeRTOS SDK。将 SDK 放到 `.pio/m1s/M1s_BL808_SDK`，将玄铁 ELF/Newlib 工具链解压到 `.pio/m1s/toolchain`，使编译器位于 `.pio/m1s/toolchain/bin/riscv64-unknown-elf-gcc`。这里使用 SDK `bf7e689cf49d57dd529e2492e5264ef602ed5b3c` 和玄铁工具链 V2.6.1。[Sipeed SDK](https://github.com/sipeed/M1s_BL808_SDK/tree/bf7e689cf49d57dd529e2492e5264ef602ed5b3c) [玄铁工具链下载](https://occ-oss-prod.oss-cn-hangzhou.aliyuncs.com/resource//1663142243961/Xuantie-900-gcc-elf-newlib-x86_64-V2.6.1-20220906.tar.gz)
+
+在项目根目录运行 PlatformIO 构建。Linux x86_64 直接调用 GNU Make。macOS 使用 Podman 的 Linux x86_64 容器，需要先启动 Podman 虚拟机，首次构建会生成容器镜像。
+
+```sh
+pio run -e M1S_DOCK
+```
+
+在 Linux x86_64 上也可以直接调用同一个 Makefile。
 
 ```sh
 export BL_SDK_PATH="$PWD/.pio/m1s/M1s_BL808_SDK"
