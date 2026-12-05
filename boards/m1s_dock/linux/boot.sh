@@ -4,7 +4,4 @@ if [ "$1" = sysinit ]; then
     exit $?
 fi
 
-# Let the completed boot messages remain visible briefly before drawing.
-printf '<6>aquarium: starting in 3 seconds\n' >/dev/kmsg
-sleep 3
 exec /aquarium

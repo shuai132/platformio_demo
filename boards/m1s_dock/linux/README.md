@@ -22,7 +22,7 @@ make -C boards/m1s_dock/linux image
 
 板子已刷入官方 Linux Demo 时，将 UART 口连到电脑，按住 BOOT、短按 RST 后松开 BOOT。在 DevCube 的 **IoT → Single Download** 中把 `.pio/m1s-linux/build/m1s-dock-linux.bin` 写到 Flash 地址 `0xD2000`。镜像包含 Demo 的 OpenSBI、新编译的内核和设备树，以及加了 `/aquarium` 的 Demo 根文件系统。
 
-复位时，Linux 内核日志同时输出到 UART 和板载屏。板载屏在驱动初始化后显示文字。BusyBox 的系统初始化完成后等待 3 秒，再由 `/aquarium` 接管画面。C906 串口保持 2000000 波特率，可照常登录。
+复位时，Linux 内核日志同时输出到 UART 和板载屏。板载屏在驱动初始化后显示文字。BusyBox 的系统初始化完成后立即启动 `/aquarium` 接管画面。C906 串口保持 2000000 波特率，可照常登录。
 
 ```sh
 uname -r
