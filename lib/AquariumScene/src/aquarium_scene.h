@@ -29,4 +29,7 @@ void renderFrame(uint16_t* pixels, float seconds, const Events& events);
 // Overwrites kWidth*kHeight contiguous, host-endian RGB565 pixels.
 // seconds is elapsed animation time (finite and nonnegative).
 void renderFrame(uint16_t* pixels, float seconds);
+#ifdef AQUARIUM_DEPTH_PREVIEW
+void renderDepthFrame(uint16_t* pixels, float seconds, const Events& events);
+#endif
 }  // namespace aquarium

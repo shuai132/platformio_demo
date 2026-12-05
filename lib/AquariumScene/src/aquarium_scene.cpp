@@ -82,8 +82,8 @@ constexpr Ink kOrange({255, 165, 105});
 
 class Neon {
  public:
-  explicit Neon(uint16_t* pixels) : pixels_(pixels) {
-    std::fill_n(pixels_, aquarium::kWidth * aquarium::kHeight, uint16_t{1});
+  explicit Neon(uint16_t* pixels, uint16_t background = 1) : pixels_(pixels) {
+    std::fill_n(pixels_, aquarium::kWidth * aquarium::kHeight, background);
   }
 
   Neon mirroredAt(float x, bool mirror) const {
@@ -649,6 +649,146 @@ Point interpolate(Point a, Point b, float amount) {
   return {a.x + (b.x - a.x) * amount, a.y + (b.y - a.y) * amount};
 }
 
+#ifdef AQUARIUM_DEPTH_PREVIEW
+struct DepthVertex {
+  float x, y, z;
+};
+
+struct ProjectedVertex {
+  Point point;
+  float depth;
+};
+
+struct DepthCamera {
+  float scale, sine, cosine, tiltSine, tiltCosine;
+
+  ProjectedVertex project(DepthVertex vertex) const {
+    const float near = sine * vertex.x + cosine * vertex.z;
+    const float perspective = scale / (1 - near * scale / 160);
+    const float x = cosine * vertex.x - sine * vertex.z;
+    return {{(x * tiltCosine - vertex.y * tiltSine) * perspective,
+             (x * tiltSine + vertex.y * tiltCosine) * perspective}, near};
+  }
+};
+
+enum class DepthMotion { Sweep, Inspect, Dive };
+
+struct DepthPass {
+  float phase, focusX, focusY, yaw, scale;
+  bool active, fromRight, exitsRight;
+  DepthMotion motion;
+};
+
+DepthPass selectDepthPass(float time) {
+  // Each slot can contain a different action at a different time, or stay empty.
+  constexpr float slotSeconds = 13.5f;
+  const unsigned slot = static_cast<unsigned>(time / slotSeconds);
+  const unsigned route = routeHash(slot + 0x1985u);
+  const unsigned camera = routeHash(slot + 0xb35au);
+  const bool fromRight = (slot % 2 == 0) != (routeHash(slot / 2 + 0x31u) % 2 != 0);
+  const float offset = slot == 0 ? 0.0f : 0.4f + (route & 255) * (2.6f / 255);
+  const float tempo = 0.91f + ((route >> 8) & 255) * (0.24f / 255);
+  const unsigned order = routeHash(slot / 3 + 0x62afu);
+  const auto motion = static_cast<DepthMotion>(((order & 1 ? slot % 3 : 2 - slot % 3) + ((order >> 1) % 3)) % 3);
+  const float side = (camera & 1) ? 1.0f : -1.0f;
+  return {(time - slot * slotSeconds - offset) * tempo,
+          105 + ((camera >> 1) & 127) * (74.0f / 127),
+          96 + ((camera >> 8) & 255) * (32.0f / 255),
+          kPi * (90 + side * (12 + ((camera >> 16) & 31) * (22.0f / 31))) / 180,
+          1.69f + (camera >> 24) * (0.55f / 255),
+          slot < 3 || ((route >> 16) & 7) != 0,
+          fromRight,
+          motion == DepthMotion::Sweep ? !fromRight : (route & 0x1000000u) != 0,
+          motion};
+}
+
+void drawApproachingFish(Neon& neon, const DepthPass& pass) {
+  const float phase = pass.phase;
+  const bool sweep = pass.motion == DepthMotion::Sweep;
+  const bool dive = pass.motion == DepthMotion::Dive;
+  const float emerge = ease(phase, 0, 2.65f);
+  const float reachAt = dive ? 5.15f : 4.7f;
+  const float leaveAt = sweep ? 3.8f : (dive ? 5.2f : 6.0f);
+  const float approach = ease(phase, 2.0f, reachAt);
+  const float depart = ease(phase, leaveAt, 8.5f);
+  const float yawIn = pass.fromRight ? kPi : 0;
+  const float yawOut = pass.exitsRight ? 0 : kPi;
+  const float yawNear = sweep ? (yawIn + pass.yaw) * 0.5f : pass.yaw;
+  const float glance = sweep || dive ? 0 : 0.17f * sinf((phase - 4.7f) * 4) * gesture(phase, 4.5f, 4.9f, 5.8f, 6.3f);
+  const float yaw = yawIn + (yawNear - yawIn) * ease(phase, 1.7f, reachAt) +
+                    (yawOut - yawNear) * ease(phase, leaveAt, 7.45f) + glance;
+  const Point entry = pass.fromRight ? interpolate({318, 200}, {190, 154}, emerge)
+                                     : interpolate({-38, 228}, {91, 185}, emerge);
+  const Point exit{pass.exitsRight ? 354.0f : -74.0f, dive ? 168.0f : 68.0f};
+  const Point path = interpolate(interpolate(entry, {pass.focusX, pass.focusY}, approach), exit, depart);
+  const float dip = dive ? 28 * gesture(phase, 2.9f, 4.05f, 4.2f, 5.15f) : 0;
+  const Point center{spreadX(path.x), path.y + dip + 2 * sinf(phase * 2.8f)};
+  const float closest = sweep ? 1.17f : pass.scale;
+  const float scale = 0.64f + (closest - 0.64f) * approach - (closest - 0.87f) * depart;
+  const float tilt = (pass.exitsRight ? 1 : -1) *
+                     (dive ? 0.27f * gesture(phase, 2.9f, 3.4f, 4.2f, 5.15f) : -0.12f * depart);
+  const DepthCamera camera{scale, sinf(yaw), cosf(yaw), sinf(tilt), cosf(tilt)};
+
+  constexpr Ink bands[] = {Ink({40, 139, 175}), Ink({71, 200, 214}), Ink({44, 157, 176}), Ink({29, 99, 147}),
+                           Ink({25, 68, 110}), Ink({25, 94, 136}), Ink({57, 168, 190}), Ink({85, 212, 223})};
+  constexpr Ink fin({40, 108, 148}), belly({95, 181, 199});
+  struct Face {
+    Point polygon[4];
+    float depth;
+    const Ink* ink;
+  };
+  Face faces[36];
+  int count = 0;
+  const auto addFace = [&](ProjectedVertex a, ProjectedVertex b, ProjectedVertex c, ProjectedVertex d, const Ink& ink) {
+    faces[count++] = {{a.point, b.point, c.point, d.point}, 0.25f * (a.depth + b.depth + c.depth + d.depth), &ink};
+  };
+
+  // Cross-sections taper from the nose through the body to the tail root.
+  constexpr DepthVertex sections[] = {{22, 0, 0}, {11, 7, 6}, {-5, 10, 8}, {-19, 2, 2}, {-21, 0, 0}};
+  constexpr Point ring[] = {{-1, 0}, {-0.71f, 0.71f}, {0, 1}, {0.71f, 0.71f},
+                            {1, 0}, {0.71f, -0.71f}, {0, -1}, {-0.71f, -0.71f}};
+  ProjectedVertex body[5][8];
+  for (int i = 0; i < 5; ++i) {
+    for (int j = 0; j < 8; ++j) {
+      const auto section = sections[i];
+      body[i][j] = camera.project({section.x, section.y * ring[j].x, section.z * ring[j].y});
+    }
+  }
+  for (int i = 0; i < 4; ++i) {
+    for (int j = 0; j < 8; ++j) {
+      const int next = (j + 1) % 8;
+      addFace(body[i][j], body[i + 1][j], body[i + 1][next], body[i][next], bands[j]);
+    }
+  }
+
+  const float wag = 5 * sinf(phase * 11);
+  addFace(camera.project({-19, 0, 0}), camera.project({-32, -9, wag}), camera.project({-28, 0, wag * 0.75f}),
+          camera.project({-32, 9, wag}), fin);
+  const auto dorsalTip = camera.project({-7, -16, 0});
+  addFace(camera.project({1, -8, 0}), dorsalTip, dorsalTip, camera.project({-15, -5, 0}), fin);
+  for (int side : {-1, 1}) {
+    const auto finTip = camera.project({-8, 6, side * (11 + sinf(phase * 8))});
+    addFace(camera.project({6, 2, side * 6.0f}), finTip, finTip, camera.project({0, 5, side * 6.0f}), belly);
+  }
+
+  std::sort(faces, faces + count, [](const Face& a, const Face& b) { return a.depth < b.depth; });
+  for (int i = 0; i < count; ++i) {
+    neon.fill(center, faces[i].polygon, *faces[i].ink);
+  }
+
+  const int eyeRadius = lroundf(camera.scale * 1.35f);
+  for (int side : {-1, 1}) {
+    if (side * camera.cosine + 0.58f * camera.sine <= 0) continue;
+    const Point eye = center + camera.project({14, -2.2f, side * 5.2f}).point;
+    neon.oval(eye, eyeRadius, eyeRadius, kWhite);
+    neon.oval(eye, eyeRadius / 2, eyeRadius / 2, kDarkEye);
+  }
+  if (camera.sine > 0.6f) {
+    neon.line(center + camera.project({20, 1.5f, -2}).point, center + camera.project({20, 1.5f, 2}).point, kDarkEye);
+  }
+}
+#endif
+
 // Sample a short seeded route directly from animation time. A skipped frame cannot
 // change the next destination or leave a foot between two locomotion states.
 // Ease into and out of a route, keeping a constant speed between stride cycles.
@@ -1094,11 +1234,19 @@ void aquarium::renderFrame(uint16_t* pixels, float time) {
   renderFrame(pixels, time, scheduledEvents(time));
 }
 
-void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events) {
-  Neon neon(pixels);
+namespace {
+
+template <bool depthPreview>
+void renderScene(uint16_t* pixels, float time, const aquarium::Events& events) {
+  Neon neon(pixels, depthPreview ? 0 : 1);
   drawWater(neon, time);
   drawSchool(neon, time);
   drawSurfaceSwimmers(neon, time);
+#ifdef AQUARIUM_DEPTH_PREVIEW
+  const DepthPass approach = depthPreview ? selectDepthPass(time) : DepthPass{};
+  const bool showApproach = approach.active && approach.phase >= 0 && approach.phase < 8.5f;
+  if (showApproach && approach.phase < 3.15f) drawApproachingFish(neon, approach);
+#endif
   drawKelp(neon, time);
   drawAngelfish(neon, time);
   drawClownfish(neon, time);
@@ -1128,4 +1276,20 @@ void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events) {
     neon.ring(scene.bubble, scene.radius, scene.radius, kCurrent, 16);
     neon.arc(scene.bubble, scene.radius, scene.radius, 1.12f * kPi, 1.48f * kPi, kWhite, 6);
   }
+#ifdef AQUARIUM_DEPTH_PREVIEW
+  // By the time the fish switches layers it has cleared the kelp tips.
+  if (showApproach && approach.phase >= 3.15f) drawApproachingFish(neon, approach);
+#endif
 }
+
+}  // namespace
+
+void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events) {
+  renderScene<false>(pixels, time, events);
+}
+
+#ifdef AQUARIUM_DEPTH_PREVIEW
+void aquarium::renderDepthFrame(uint16_t* pixels, float time, const Events& events) {
+  renderScene<true>(pixels, time, events);
+}
+#endif

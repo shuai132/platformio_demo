@@ -15,7 +15,7 @@ constexpr double stepSeconds = 1.0 / 60;
 int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
   static std::array<uint16_t, width * height> pixels;
   aquarium::Events manual;
-  bool paused = false, redraw = true;
+  bool paused = false, redraw = true, depthPreview = true;
   double seconds = 0;
   const Uint64 clockRate = SDL_GetPerformanceFrequency();
   Uint64 last = SDL_GetPerformanceCounter();
@@ -53,6 +53,10 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
           if (event.key.repeat) continue;
           manual.triggerHook(static_cast<float>(seconds));
           break;
+        case SDLK_d:
+          if (event.key.repeat) continue;
+          depthPreview = !depthPreview;
+          break;
         case SDLK_r:
           manual = {};
           seconds = 0;
@@ -70,7 +74,11 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
     const float sceneTime = static_cast<float>(seconds);
     auto events = aquarium::scheduledEvents(sceneTime);
     if (manual.hookStart >= 0 && manual.hookStart <= sceneTime && manual.hookStart > events.hookStart - 11) events = manual;
-    aquarium::renderFrame(pixels.data(), sceneTime, events);
+    if (depthPreview) {
+      aquarium::renderDepthFrame(pixels.data(), sceneTime, events);
+    } else {
+      aquarium::renderFrame(pixels.data(), sceneTime, events);
+    }
     if (SDL_UpdateTexture(texture, nullptr, pixels.data(), width * sizeof(uint16_t)) || SDL_RenderClear(renderer) ||
         SDL_RenderCopy(renderer, texture, nullptr, nullptr))
       return 1;
@@ -83,10 +91,11 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
     if (paused || elapsed >= clockRate) {
       char title[120];
       if (paused) {
-        std::snprintf(title, sizeof(title), "Aquarium | %.2f s | Paused  [Left / Right: step]", seconds);
+        std::snprintf(title, sizeof(title), "Aquarium | %.2f s | Paused  %s  [Left / Right: step | D: depth]",
+                      seconds, depthPreview ? "2.5D" : "Classic");
       } else {
-        std::snprintf(title, sizeof(title), "Aquarium | %.2f s | %.1f FPS  [Space: pause | H: hook]",
-                      seconds, double(presented) * clockRate / elapsed);
+        std::snprintf(title, sizeof(title), "Aquarium | %.2f s | %.1f FPS  %s  [Space: pause | H: hook | D: depth]",
+                      seconds, double(presented) * clockRate / elapsed, depthPreview ? "2.5D" : "Classic");
       }
       SDL_SetWindowTitle(window, title);
       fpsStarted = sample;

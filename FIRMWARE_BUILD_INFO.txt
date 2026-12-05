@@ -7,7 +7,7 @@ PACKAGES:
  - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
 
 RAM:   [===       ]  26.6% (used 87000 bytes from 327680 bytes)
-Flash: [==        ]  17.1% (used 347677 bytes from 2031616 bytes)
+Flash: [==        ]  17.1% (used 347693 bytes from 2031616 bytes)
 
 # ESP32C3_NODEMCU_ST7789
 
