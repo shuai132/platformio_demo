@@ -1,4 +1,5 @@
 #include "dock_frame.h"
+#include "aquarium_scene.h"
 
 #include <cerrno>
 #include <csignal>
@@ -10,7 +11,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-void drawSeabed(DockFrame& frame, float time, float elapsed);
+static_assert(aquarium::kWidth == kDockWidth && aquarium::kHeight == kDockHeight, "Panel dimensions must match the renderer");
 
 namespace {
 
@@ -124,7 +125,7 @@ extern "C" void dock_yield() {
 }
 
 int main(int argc, char** argv) {
-  constexpr uint32_t frameIntervalUs = 66667;
+  constexpr uint32_t frameIntervalUs = 1000000 / aquarium::kFramesPerSecond;
   setvbuf(stdout, nullptr, _IOLBF, 0);
   if (argc == 2 && strcmp(argv[1], "--test-bars") == 0) {
     return showColorBars();
@@ -142,7 +143,7 @@ int main(int argc, char** argv) {
 
   std::signal(SIGINT, requestStop);
   std::signal(SIGTERM, requestStop);
-  puts("Aquarium ready (jellyfish seabed)");
+  puts("Aquarium ready (neon seabed)");
   static DockFrame frame;
   float animationTime = 0;
   uint32_t lastFrame = dock_micros() - frameIntervalUs;
@@ -153,7 +154,7 @@ int main(int argc, char** argv) {
       lastFrame = now;
       const float seconds = fminf(elapsed / 1000000.0f, 0.1f);
       animationTime += seconds;
-      drawSeabed(frame, animationTime, seconds);
+      aquarium::renderFrame(static_cast<uint16_t*>(frame.getPointer()), animationTime);
       frame.present();
     }
     dock_yield();

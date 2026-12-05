@@ -1,6 +1,7 @@
 BOARD_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 PROJECT_DIR := $(abspath $(BOARD_DIR)/../../..)
 BUILD_DIR ?= $(PROJECT_DIR)/.pio/m1s-linux/build
+SCENE_DIR := $(PROJECT_DIR)/lib/AquariumScene/src
 KERNEL_SRC ?= $(SDK)/linux-5.10.4-808
 CROSS_COMPILE ?= riscv64-unknown-linux-gnu-
 JOBS ?= 4
@@ -36,8 +37,8 @@ $(BUILD_DIR)/m1s-dock.dtb: $(SDK)/bl808_dts/hw808c.dts $(BOARD_DIR)/display.dtsi
 	cat $^ | $(CROSS_COMPILE)cpp -E -P -x assembler-with-cpp -nostdinc -I "$(KERNEL_SRC)/include" - > "$@.dts"
 	dtc -I dts -O dtb -o "$@" "$@.dts"
 
-$(BUILD_DIR)/aquarium: $(BOARD_DIR)/seabed.cpp $(BOARD_DIR)/runtime.cpp $(BOARD_DIR)/../aquarium/dock_frame.h | $(BUILD_DIR)
+$(BUILD_DIR)/aquarium: $(SCENE_DIR)/aquarium_scene.cpp $(BOARD_DIR)/runtime.cpp $(SCENE_DIR)/aquarium_scene.h $(BOARD_DIR)/../aquarium/dock_frame.h | $(BUILD_DIR)
 	$(CROSS_COMPILE)g++ -std=gnu++17 -march=rv64gc -mabi=lp64d -Os -Wall -Wextra \
 		-fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -static -Wl,--gc-sections -s \
-		-DAQUARIUM_M1S_DOCK_LINUX -I "$(BOARD_DIR)/../aquarium" \
-		"$(BOARD_DIR)/seabed.cpp" "$(BOARD_DIR)/runtime.cpp" -o "$@"
+		-DAQUARIUM_M1S_DOCK_LINUX -I "$(SCENE_DIR)" -I "$(BOARD_DIR)/../aquarium" \
+		"$(SCENE_DIR)/aquarium_scene.cpp" "$(BOARD_DIR)/runtime.cpp" -o "$@"
