@@ -294,13 +294,47 @@ void drawKelp(Neon& n, float time) {
 }
 
 // Wrap only after the tail has cleared the panel.
-float swimX(float time, float origin, float velocity) {
+float swimAlong(float origin, float direction, float distance) {
   constexpr float margin = 42, span = kWorldWidth + 2 * margin;
   const float start = spreadX(origin);
-  const float along = velocity > 0 ? start - kWorldLeft + margin : kWorldRight + margin - start;
-  const float travel = fmodf(along + time * fabsf(velocity), span);
-  return velocity > 0 ? travel - margin + kWorldLeft : kWorldRight + margin - travel;
+  const float along = direction > 0 ? start - kWorldLeft + margin : kWorldRight + margin - start;
+  const float travel = fmodf(along + distance, span);
+  return direction > 0 ? travel - margin + kWorldLeft : kWorldRight + margin - travel;
 }
+
+float swimX(float time, float origin, float velocity) {
+  return swimAlong(origin, velocity, time * fabsf(velocity));
+}
+
+struct SwimRhythm {
+  float period, push, glide, coastSpeed, boostSpeed, offset;
+};
+
+struct SwimStroke {
+  float distance, tail;
+};
+
+// Integral of smoothstep on [0, u]. Integrating the speed makes position depend only on time.
+float sweptDistance(float u) {
+  return u * u * u * (1 - 0.5f * u);
+}
+
+SwimStroke sampleSwim(float time, const SwimRhythm& rhythm) {
+  const float elapsed = time + rhythm.offset;
+  const float cycles = floorf(elapsed / rhythm.period);
+  const float phase = elapsed - cycles * rhythm.period;
+  const float push = fminf(phase / rhythm.push, 1);
+  const float glide = constrain((phase - rhythm.push) / rhythm.glide, 0, 1);
+  const float boost = cycles * (rhythm.push + rhythm.glide) * 0.5f +
+                      rhythm.push * sweptDistance(push) + rhythm.glide * (glide - sweptDistance(glide));
+  // Two quick tail beats for the push. During the glide the tail barely moves.
+  const float tail = 0.45f * sinf(elapsed * 3) + 16 * push * (1 - push) * sinf(4 * kPi * push);
+  return {rhythm.coastSpeed * elapsed + rhythm.boostSpeed * boost, tail};
+}
+
+constexpr SwimRhythm kLongFishRhythm{3.4f, 0.55f, 2.05f, 12, 19, 0.40f};
+constexpr SwimRhythm kClownfishRhythm{1.45f, 0.24f, 0.46f, 8, 31, 0.62f};
+constexpr SwimRhythm kBlueTangRhythm{2.14f, 0.32f, 1.25f, 9, 34, 1.07f};
 
 constexpr Ink kOceanBlue({47, 123, 209});
 constexpr Ink kFinViolet({101, 76, 183});
@@ -308,19 +342,20 @@ constexpr Ink kDeepTeal({37, 137, 159});
 constexpr Ink kVermilion({239, 108, 51});
 constexpr Ink kDarkEye({21, 29, 55});
 
-Point fishCenter(float time) {
-  return {swimX(time, 130, 19), spreadY(114) + 9 * sinf(time * 1.6f)};
+Point fishCenter(float time, float distance) {
+  return {swimAlong(130, 1, distance), spreadY(114) + 9 * sinf(time * 1.6f)};
 }
 
 void drawFish(Neon& neon, float time) {
   constexpr float facing = 1;
-  const Point center = fishCenter(time);
+  const SwimStroke swim = sampleSwim(time, kLongFishRhythm);
+  const Point center = fishCenter(time, swim.distance);
   neon.oval(center, 21, 8, kDeepTeal);
   neon.arc(center, 20, 7, kPi, 2 * kPi, kCyan);
   const float tailRoot = -20 * facing;
-  const float tailX = -(33 + 2 * sinf(time * 8)) * facing;
+  const float tailX = -33 * facing;
   const float tailHeight = 8 * fabsf(facing);
-  const Point tail[] = {{tailRoot, 0}, {tailX, -tailHeight}, {tailX, tailHeight}, {tailRoot, 0}};
+  const Point tail[] = {{tailRoot, 0}, {tailX, -tailHeight + swim.tail}, {tailX, tailHeight + swim.tail}, {tailRoot, 0}};
   const Point fin[] = {{-9 * facing, -7}, {-3 * facing, -14}, {5 * facing, -8}};
   neon.fill(center, tail, kDeepTeal);
   neon.fill(center, fin, kCyan);
@@ -340,9 +375,9 @@ void drawAngelfish(Neon& neon, float time) {
 }
 
 void drawClownfish(Neon& neon, float time) {
-  const Point center{swimX(time, 211, -16), spreadY(57) + 8 * sinf(time * 1.5f)};
-  const float flutter = 2 * sinf(time * 7);
-  const Point tail[] = {{11, 0}, {20, -6 + flutter}, {20, 6 + flutter}, {11, 0}};
+  const SwimStroke swim = sampleSwim(time, kClownfishRhythm);
+  const Point center{swimAlong(211, -1, swim.distance), spreadY(57) + 8 * sinf(time * 1.5f)};
+  const Point tail[] = {{11, 0}, {20, -6 + swim.tail}, {20, 6 + swim.tail}, {11, 0}};
   neon.oval(center, 12, 7, kVermilion);
   neon.fill(center, tail, kOrange);
   neon.arc(center + Point{1, 0}, 4, 7, 0.52f * kPi, 1.48f * kPi, kWhite, 9);
@@ -352,9 +387,9 @@ void drawClownfish(Neon& neon, float time) {
 
 void drawReefFish(Neon& n, float time) {
   // Blue tang: oval cobalt body, dark flank marking and yellow tail.
-  const Point tang{swimX(time, 266, -21), spreadY(87) + 7 * sinf(time * 1.1f)};
-  const float flick = 2 * sinf(time * 7);
-  const Point tail[] = {{10, 0}, {22, -6 + flick}, {20, 0}, {22, 6 + flick}};
+  const SwimStroke swim = sampleSwim(time, kBlueTangRhythm);
+  const Point tang{swimAlong(266, -1, swim.distance), spreadY(87) + 7 * sinf(time * 1.1f)};
+  const Point tail[] = {{10, 0}, {22, -6 + swim.tail}, {20, 0}, {22, 6 + swim.tail}};
   n.fill(tang, tail, kGold);
   n.oval(tang, 13, 8, kOceanBlue);
   n.arc(tang + Point{3, -1}, 8, 4, 0.8f * kPi, 2.15f * kPi, kDarkEye, 12);
@@ -363,6 +398,7 @@ void drawReefFish(Neon& n, float time) {
 
   // Longnose butterflyfish: pointed snout, yellow flank and a black eye stripe.
   const Point butterfly{swimX(time, 21, 15), spreadY(68) + 6 * sinf(time * 1.28f)};
+  const float flick = 2 * sinf(time * 7);
   const Point body[] = {{17, 2}, {8, -3}, {4, -9}, {-4, -10}, {-10, -4}, {-10, 3}, {-3, 9}, {5, 7}, {9, 3}};
   const Point fan[] = {{-8, 0}, {-16, -5 + flick}, {-16, 5 + flick}};
   n.fill(butterfly, fan, kOrange);
@@ -710,7 +746,7 @@ Encounter encounter(float time) {
   const float notice = gesture(b, 0.65f, 1.15f, 6.5f, 7.1f);
   const float reach = gesture(b, 1.3f, 2.2f, 2.7f, 3.55f);
   const float follow = gesture(b, 2.3f, 4.5f, 6.3f, 7.3f);
-  const Point fish = fishCenter(time);
+  const Point fish = fishCenter(time, sampleSwim(time, kLongFishRhythm).distance);
   const Point pEyes = patrick.body + Point{91, -11 + 185};
   const Point sEyes = sponge.body + Point{154, -13 + 184};
   const Point anchor = actorMotion(fminf(t, 25.2f), start + (patrickFirst ? next : 0), sd, !patrickFirst && miss, choice ^ 0x7215u, false).body;
