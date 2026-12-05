@@ -831,15 +831,20 @@ Point hookSequence(Encounter& s, float now, float start) {
 
 void drawHook(Neon& n, Point tip, bool foreground) {
   if (tip.y < kWorldTop - 8) return;
-  Point bend = tip + Point{5, 0};
+  constexpr Ink steel({143, 190, 203});
   if (!foreground) {
-    Point eye = tip + Point{10, -14};
-    n.line({eye.x + 1, kWorldTop}, eye, kCurrent);
+    const Point eye = tip + Point{9, -12};
+    constexpr Point shank[] = {{8, -11}, {11, -11}, {11, 2}, {8, 2}};
+    n.line({eye.x, kWorldTop}, eye + Point{0, -2}, kCurrent);
+    n.fill(tip, shank, steel);
+    n.line(tip + Point{9, -10}, tip + Point{9, 1}, kWhite);
     n.ring(eye, 2, 2, kWhite, 10);
-    n.line(eye + Point{0, 2}, tip + Point{10, 0}, kWhite);
   } else {
-    n.arc(bend, 5, 5, 0, kPi, kWhite, 12);
-    n.line(tip, tip + Point{1, 2}, kCyan);
+    constexpr Point bend[] = {{0, 0}, {4, 2}, {2, 2}, {3, 4}, {5, 4}, {7, 3}, {8, 1}, {8, 0},
+                              {11, 0}, {11, 2}, {9, 5}, {6, 7}, {3, 7}, {0, 5}, {-1, 2}};
+    constexpr Point shine[] = {{0, 0}, {0, 3}, {2, 5}, {5, 6}, {8, 4}, {9, 1}};
+    n.fill(tip, bend, steel);
+    n.path(tip, shine, kWhite);
   }
 }
 
