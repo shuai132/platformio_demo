@@ -2,13 +2,17 @@
 #include <linux/console.h>
 #include <linux/gpio/consumer.h>
 #include <linux/module.h>
+#include <linux/sizes.h>
 #include <video/mipi_display.h>
 
 #include "fbtft.h"
 
 #define DOCK_WIDTH 280
 #define DOCK_HEIGHT 240
-#define DOCK_TRANSFER_SIZE (16 * 1024)
+
+static bool large_transfers = true;
+module_param(large_transfers, bool, 0644);
+MODULE_PARM_DESC(large_transfers, "Use 64 KiB pixel transfers instead of 16 KiB");
 
 static void dock_set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
 {
@@ -34,6 +38,7 @@ static int dock_write_vmem(struct fbtft_par *par, size_t offset, size_t len)
 {
 	const u16 *source = (u16 *)(par->info->screen_buffer + offset);
 	__be16 *snapshot = par->txbuf.buf;
+	size_t transfer_size = READ_ONCE(large_transfers) ? SZ_64K : SZ_16K;
 	bool timed = par->debug & DEBUG_TIME_EACH_UPDATE;
 	u64 started = 0, snapped = 0;
 	size_t pos;
@@ -55,9 +60,9 @@ static int dock_write_vmem(struct fbtft_par *par, size_t offset, size_t len)
 		snapped = ktime_get_ns();
 
 	gpiod_set_value_cansleep(par->gpio.dc, 1);
-	for (pos = 0; pos < len; pos += DOCK_TRANSFER_SIZE) {
+	for (pos = 0; pos < len; pos += transfer_size) {
 		ret = par->fbtftops.write(par, (u8 *)snapshot + pos,
-					 min_t(size_t, len - pos, DOCK_TRANSFER_SIZE));
+					 min_t(size_t, len - pos, transfer_size));
 		if (ret < 0)
 			return ret;
 	}

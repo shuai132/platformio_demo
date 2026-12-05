@@ -2,10 +2,12 @@
 /* BL808 multimedia DMA2, dedicated to SPI1 by the board device tree. */
 #include <linux/dma-mapping.h>
 #include <linux/iopoll.h>
+#include <linux/sizes.h>
 
-#define BFLB_DMA_MAX_BYTES 16384
+#define BFLB_DMA_MAX_BYTES SZ_64K
 #define BFLB_DMA_MIN_BYTES 64
 #define BFLB_DMA_COUNT_MAX 4095
+/* Size the chains for the 8-bit path, which consumes one count per byte. */
 #define BFLB_DMA_DESCRIPTORS DIV_ROUND_UP(BFLB_DMA_MAX_BYTES, BFLB_DMA_COUNT_MAX)
 #define BFLB_DMA_RAW_TC 0x14
 #define BFLB_DMA_RAW_ERR 0x18
