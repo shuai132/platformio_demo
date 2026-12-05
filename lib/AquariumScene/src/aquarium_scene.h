@@ -13,7 +13,6 @@
 namespace aquarium {
 constexpr int kWidth = AQUARIUM_FRAME_WIDTH;
 constexpr int kHeight = AQUARIUM_FRAME_HEIGHT;
-constexpr int kFramesPerSecond = 20;
 static_assert(kWidth > 0 && kHeight > 0, "Frame dimensions must be positive");
 
 struct Events {

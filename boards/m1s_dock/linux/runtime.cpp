@@ -46,6 +46,15 @@ bool isColorField(const fb_bitfield& field, unsigned offset, unsigned length) {
   return field.offset == offset && field.length == length && !field.msb_right;
 }
 
+uint64_t monotonicMicros() {
+  timespec now{};
+  if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
+    perror("Read monotonic clock");
+    exit(EXIT_FAILURE);
+  }
+  return uint64_t(now.tv_sec) * 1000000 + now.tv_nsec / 1000;
+}
+
 int showColorBars() {
   if (!dock_display_init()) {
     return EXIT_FAILURE;
@@ -108,24 +117,18 @@ extern "C" void dock_display_write(uint16_t* pixels, int width, int height) {
     }
     offset += written;
   }
-}
-
-extern "C" uint32_t dock_micros() {
-  timespec now{};
-  if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
-    perror("Read monotonic clock");
+  // Trigger deferred framebuffer I/O now instead of waiting for its batching timer.
+  int result;
+  do {
+    result = fsync(framebuffer);
+  } while (result < 0 && errno == EINTR);
+  if (result < 0 && errno != EINVAL && errno != EOPNOTSUPP) {
+    perror("Flush framebuffer");
     exit(EXIT_FAILURE);
   }
-  return uint32_t(uint64_t(now.tv_sec) * 1000000 + now.tv_nsec / 1000);
-}
-
-extern "C" void dock_yield() {
-  const timespec delay{0, 1000000};
-  nanosleep(&delay, nullptr);
 }
 
 int main(int argc, char** argv) {
-  constexpr uint32_t frameIntervalUs = 1000000 / aquarium::kFramesPerSecond;
   setvbuf(stdout, nullptr, _IOLBF, 0);
   if (argc == 2 && strcmp(argv[1], "--test-bars") == 0) {
     return showColorBars();
@@ -145,19 +148,11 @@ int main(int argc, char** argv) {
   std::signal(SIGTERM, requestStop);
   puts("Aquarium ready (neon seabed)");
   static DockFrame frame;
-  float animationTime = 0;
-  uint32_t lastFrame = dock_micros() - frameIntervalUs;
+  const uint64_t started = monotonicMicros();
   while (!stopRequested) {
-    const uint32_t now = dock_micros();
-    const uint32_t elapsed = now - lastFrame;
-    if (elapsed >= frameIntervalUs) {
-      lastFrame = now;
-      const float seconds = fminf(elapsed / 1000000.0f, 0.1f);
-      animationTime += seconds;
-      aquarium::renderFrame(static_cast<uint16_t*>(frame.getPointer()), animationTime);
-      frame.present();
-    }
-    dock_yield();
+    const float animationTime = (monotonicMicros() - started) / 1000000.0f;
+    aquarium::renderFrame(static_cast<uint16_t*>(frame.getPointer()), animationTime);
+    frame.present();
   }
   return EXIT_SUCCESS;
 }

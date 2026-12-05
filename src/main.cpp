@@ -13,7 +13,6 @@
 
 namespace {
 
-constexpr uint32_t kFrameIntervalUs = 1000000 / aquarium::kFramesPerSecond;
 alignas(64) uint16_t pixels[aquarium::kWidth * aquarium::kHeight];
 uint32_t lastFrame;
 uint64_t animationUs;
@@ -36,6 +35,7 @@ constexpr int kPowerHoldPin = 4;
 constexpr int kHookButtonPin = 37;
 constexpr uint32_t kButtonDebounceMs = 25;
 constexpr uint32_t kShakeCooldownMs = 700;
+constexpr uint32_t kMotionSampleIntervalMs = 10;
 constexpr int kImuSdaPin = 21;
 constexpr int kImuSclPin = 22;
 constexpr uint8_t kImuAddress = 0x68;
@@ -52,6 +52,7 @@ bool imuReady;
 bool gravityReady;
 bool shakeArmed = true;
 uint32_t lastShake;
+uint32_t lastMotionSample;
 struct Acceleration {
   float x;
   float y;
@@ -103,7 +104,12 @@ float readAccelAxis() {
   return static_cast<int16_t>((high << 8) | low) / 16384.0f;
 }
 
-bool shakeDetected(uint32_t now, float seconds) {
+bool shakeDetected(uint32_t now) {
+  const uint32_t elapsed = now - lastMotionSample;
+  if (elapsed < kMotionSampleIntervalMs) {
+    return false;
+  }
+  lastMotionSample = now;
   if (!imuReady || !readImu(kImuAccelX, 6)) {
     return false;
   }
@@ -116,7 +122,7 @@ bool shakeDetected(uint32_t now, float seconds) {
 
   const Acceleration motion{sample.x - gravity.x, sample.y - gravity.y, sample.z - gravity.z};
   const float strength = motion.x * motion.x + motion.y * motion.y + motion.z * motion.z;
-  const float smoothing = fminf(1, seconds * 8);
+  const float smoothing = fminf(1, elapsed * 0.008f);
   gravity.x += motion.x * smoothing;
   gravity.y += motion.y * smoothing;
   gravity.z += motion.z * smoothing;
@@ -162,21 +168,18 @@ void startAnimation(uint32_t now) {
 }
 
 void updateAnimation(uint32_t now) {
-  const uint32_t elapsed = now - lastFrame;
+  animationUs += now - lastFrame;
+  lastFrame = now;
 #ifdef AQUARIUM_M5STICK_PLUS2
   const uint32_t nowMs = millis();
   const bool pressed = buttonJustPressed(nowMs);
-  const bool shook = elapsed >= kFrameIntervalUs && shakeDetected(nowMs, animationSeconds(elapsed));
+  const bool shook = shakeDetected(nowMs);
   if (pressed || shook) {
-    manualEvents.triggerHook(animationSeconds(animationUs + elapsed));
+    manualEvents.triggerHook(animationSeconds(animationUs));
   }
 #endif
 
-  if (elapsed >= kFrameIntervalUs) {
-    lastFrame = now;
-    animationUs += elapsed;
-    drawFrame();
-  }
+  drawFrame();
 }
 
 }  // namespace
