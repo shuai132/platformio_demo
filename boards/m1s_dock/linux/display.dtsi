@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/pinctrl-bflb.h>
+
+&{/chosen} {
+	bootargs = "console=tty0 console=ttyS0,2000000 loglevel=8 earlyprintk earlycon=sbi root=/dev/mtdblock0 ro rootfstype=squashfs fbcon=font:6x10";
+};
+
+/ {
+	spi_clk: spi-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <160000000>;
+		#clock-cells = <0>;
+	};
+};
+
+&{/soc} {
+	sys_ctrl: syscon@20000000 {
+		compatible = "syscon";
+		reg = <0 0x20000000 0 0x1000>;
+	};
+
+	mm_ctrl: syscon@30007000 {
+		compatible = "syscon";
+		reg = <0 0x30007000 0 0x1000>;
+	};
+
+	gpio: pinctrl@200008c4 {
+		compatible = "bflb,bl808-pinctrl";
+		reg = <0 0x200008c4 0 0x1000>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		gpio-ranges = <&gpio 0 0 46>;
+
+		spi_drive: spi-drive {
+			bias-pull-up;
+			input-enable;
+			drive-strength = <1>;
+		};
+
+		spi_pins: lcd-spi-pins {
+			bflb,pin-function = <BFLB_PINMUX_FUNC_MM_SPI>;
+			bflb,pins = <0 19 &spi_drive>, <0 25 &spi_drive>;
+		};
+	};
+
+	spi@30008000 {
+		compatible = "bflb,bl808-spi";
+		reg = <0 0x30008000 0 0x1000>;
+		interrupt-parent = <&intc>;
+		interrupts = <23>;
+		clocks = <&spi_clk>;
+		syscon = <&sys_ctrl>;
+		bflb,mm-syscon = <&mm_ctrl>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&spi_pins>;
+		cs-gpios = <&gpio 12 GPIO_ACTIVE_LOW>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		display@0 {
+			compatible = "sipeed,m1s-dock-lcd";
+			reg = <0>;
+			spi-max-frequency = <20000000>;
+			// The BL808 controller needs its phase bit set for this panel.
+			spi-cpha;
+			dc-gpios = <&gpio 13 GPIO_ACTIVE_HIGH>;
+			reset-gpios = <&gpio 24 GPIO_ACTIVE_LOW>;
+			led-gpios = <&gpio 11 GPIO_ACTIVE_HIGH>;
+			fps = <20>;
+			init = <0x1000001 0x2000078
+				0x1000011 0x2000078
+				0x100003a 0x55
+				0x1000021
+				0x1000036 0x60
+				0x10000c6 0x00
+				0x1000029 0x2000014>;
+		};
+	};
+};

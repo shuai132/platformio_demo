@@ -1,0 +1,475 @@
+--- a/drivers/pinctrl/pinctrl-bflb.c
++++ b/drivers/pinctrl/pinctrl-bflb.c
+@@ -10,11 +10,8 @@
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
+ #include <linux/gpio/driver.h>
+-#include <linux/interrupt.h>
+-#include <linux/irq.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+-#include <linux/of_irq.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ #include <linux/pinctrl/consumer.h>
+@@ -181,8 +178,6 @@
+ 	.cache_type = REGCACHE_FLAT,
+ 	.max_register = 512 * sizeof(u32),
+ 	.num_reg_defaults_raw = 512,
+-	.use_relaxed_mmio = true,
+-	.use_raw_spinlock = true,
+ };
+ 
+ static int bflb_pinctrl_get_group_count(struct pinctrl_dev *pctldev)
+@@ -622,173 +617,10 @@
+ 	return 0;
+ }
+ 
+-static void bflb_gpio_irq_ack(struct irq_data *data)
+-{
+-	irq_hw_number_t irq = irqd_to_hwirq(data);
+-	struct bflb_pinctrl_info *bpctl =
+-			gpiochip_get_data(irq_data_get_irq_chip_data(data));
+-
+-	regmap_update_bits(bpctl->map, REG_PIN(irq), REG_PIN_INT_CLR,
+-			FIELD_PREP(REG_PIN_INT_CLR, 1));
+-	regmap_update_bits(bpctl->map, REG_PIN(irq), REG_PIN_INT_CLR,
+-			FIELD_PREP(REG_PIN_INT_CLR, 0));
+-
+-	dev_dbg(bpctl->dev, "GPIO %lu IRQ ACK", irq);
+-}
+-
+-static unsigned int bflb_gpio_irq_type(unsigned int type)
+-{
+-	unsigned int mode;
+-
+-	switch (type & IRQ_TYPE_SENSE_MASK) {
+-	case IRQ_TYPE_EDGE_RISING:
+-		mode = BFLB_IRQ_MODE_SYNC_EDGE_RISING;
+-		break;
+-
+-	case IRQ_TYPE_EDGE_FALLING:
+-		mode = BFLB_IRQ_MODE_SYNC_EDGE_FALLING;
+-		break;
+-
+-	case IRQ_TYPE_EDGE_BOTH:
+-		mode = BFLB_IRQ_MODE_SYNC_EDGE_BOTH;
+-		break;
+-
+-	case IRQ_TYPE_LEVEL_HIGH:
+-		mode = BFLB_IRQ_MODE_SYNC_LEVEL_HIGH;
+-		break;
+-
+-	case IRQ_TYPE_LEVEL_LOW:
+-		mode = BFLB_IRQ_MODE_SYNC_LEVEL_LOW;
+-		break;
+-
+-	default:
+-		mode = BFLB_IRQ_MODE_SYNC_EDGE_FALLING;
+-		break;
+-	}
+-
+-	return mode;
+-}
+-
+-static void bflb_gpio_irq_mask(struct irq_data *data)
+-{
+-	irq_hw_number_t irq = irqd_to_hwirq(data);
+-	struct gpio_chip *gc = irq_data_get_irq_chip_data(data);
+-	struct bflb_pinctrl_info *bpctl = gpiochip_get_data(gc);
+-
+-	regmap_update_bits(bpctl->map, REG_PIN(irq), REG_PIN_INT_MASK,
+-		FIELD_PREP(REG_PIN_INT_MASK, 1));
+-	clear_bit(irq, bpctl->unmasked_irqs);
+-	gpiochip_disable_irq(gc, irq);
+-
+-	dev_dbg(bpctl->dev, "GPIO%lu IRQ masked", irq);
+-}
+-
+-static void bflb_gpio_irq_unmask(struct irq_data *data)
+-{
+-	irq_hw_number_t irq = irqd_to_hwirq(data);
+-	struct gpio_chip *gc = irq_data_get_irq_chip_data(data);
+-	struct bflb_pinctrl_info *bpctl = gpiochip_get_data(gc);
+-	unsigned int irqtype = bflb_gpio_irq_type(irqd_get_trigger_type(data));
+-
+-	gpiochip_enable_irq(gc, irq);
+-	set_bit(irq, bpctl->unmasked_irqs);
+-	regmap_update_bits(bpctl->map, REG_PIN(irq), REG_PIN_INT_MASK |
+-		REG_PIN_INT_MODE_SET, FIELD_PREP(REG_PIN_INT_MASK, 0) |
+-		FIELD_PREP(REG_PIN_INT_MODE_SET, irqtype));
+-
+-	dev_dbg(bpctl->dev, "GPIO%lu IRQ unmasked", irq);
+-}
+-
+-static unsigned int bflb_gpio_irq_startup(struct irq_data *data)
+-{
+-	irq_hw_number_t irq = irqd_to_hwirq(data);
+-	struct gpio_chip *chip = irq_data_get_irq_chip_data(data);
+-	struct bflb_pinctrl_info *bpctl = gpiochip_get_data(chip);
+-
+-	regmap_update_bits(bpctl->map, REG_PIN(irq), REG_PIN_INT_CLR,
+-			FIELD_PREP(REG_PIN_INT_CLR, 1));
+-	regmap_update_bits(bpctl->map, REG_PIN(irq), REG_PIN_INT_CLR,
+-			FIELD_PREP(REG_PIN_INT_CLR, 0));
+-	bflb_gpio_irq_unmask(data);
+-
+-	dev_dbg(bpctl->dev, "PIN%lu IRQ started", irq);
+-	return 0;
+-}
+-
+-static int bflb_gpio_irq_set_type(struct irq_data *data, unsigned int type)
+-{
+-	struct bflb_pinctrl_info *bpctl;
+-	irq_hw_number_t irq = irqd_to_hwirq(data);
+-	unsigned int irqtype = bflb_gpio_irq_type(type);
+-
+-	if (irqtype == 0)
+-		return -EINVAL;
+-
+-	bpctl = gpiochip_get_data(irq_data_get_irq_chip_data(data));
+-	regmap_update_bits(bpctl->map, REG_PIN(irq), REG_PIN_INT_MODE_SET,
+-			FIELD_PREP(REG_PIN_INT_MODE_SET, irqtype));
+-	if (type & IRQ_TYPE_LEVEL_MASK)
+-		irq_set_handler_locked(data, handle_level_irq);
+-	else
+-		irq_set_handler_locked(data, handle_edge_irq);
+-
+-	dev_dbg(bpctl->dev, "GPIO%lu IRQ type set to %u", irq, irqtype);
+-	return 0;
+-}
+-
+-/* handle GPIO interrupts on this controller */
+-static void bflb_gpio_irq_handler(struct irq_desc *desc)
+-{
+-	struct irq_chip *chip = irq_desc_get_chip(desc);
+-	struct bflb_pinctrl_info *pctl = irq_desc_get_handler_data(desc);
+-	unsigned int gpio;
+-	unsigned long reg;
+-	struct gpio_chip *gc;
+-
+-	gc = &pctl->gpio_chip;
+-	chained_irq_enter(chip, desc);
+-	/*
+-	 * we must go through each individual GPIO register to read its interrupt
+-	 * status. There is no helper register for all pending interrupts.
+-	 */
+-	for (gpio = 0; gpio < gc->ngpio; gpio++) {
+-		if (test_bit(gpio, pctl->unmasked_irqs)) {
+-			dev_dbg(pctl->dev, "reading IRQ status of GPIO%u", gpio);
+-
+-			reg = readl_relaxed(pctl->base + REG_PIN(gpio));
+-			if (reg & REG_PIN_INT_STAT) {
+-				generic_handle_domain_irq(gc->irq.domain, gpio);
+-				dev_dbg(pctl->dev, "GPIO%u IRQ is set", gpio);
+-			}
+-		} else {
+-			dev_dbg(pctl->dev, "ignoring IRQ status of masked GPIO%u", gpio);
+-		}
+-	}
+-	chained_irq_exit(chip, desc);
+-}
+-
+-static const struct irq_chip bflb_gpio_irqchip = {
+-	.name			= "bflb-gpio",
+-	.irq_startup    = bflb_gpio_irq_startup,
+-	.irq_ack		= bflb_gpio_irq_ack,
+-	.irq_mask		= bflb_gpio_irq_mask,
+-	.irq_unmask		= bflb_gpio_irq_unmask,
+-	.irq_set_type	= bflb_gpio_irq_set_type,
+-	.flags			= IRQCHIP_IMMUTABLE,
+-	GPIOCHIP_IRQ_RESOURCE_HELPERS,
+-};
+-
+ static int bflb_gpio_register(struct bflb_pinctrl_info *pctl)
+ {
+-	int ret;
+ 	struct device *dev = pctl->dev;
+-	struct gpio_irq_chip *girq = &pctl->gpio_chip.irq;
+-	struct platform_device *pdev = to_platform_device(dev);
+ 	unsigned int npins = pctl->pinctrl_desc.npins;
+-
+-	pctl->unmasked_irqs = devm_bitmap_zalloc(&pdev->dev, npins, GFP_KERNEL);
+-	if (!pctl->unmasked_irqs)
+-		return -ENOMEM;
+ 
+ 	pctl->gpio_chip.label = dev_name(dev);
+ 	pctl->gpio_chip.request = gpiochip_generic_request;
+@@ -803,38 +635,6 @@
+ 	pctl->gpio_chip.ngpio = npins;
+ 	pctl->gpio_chip.parent = dev;
+ 
+-	if (of_property_present(dev_of_node(dev), "interrupt-controller")) {
+-		ret = platform_irq_count(pdev);
+-		if (ret > 0)
+-			girq->num_parents = ret;
+-		else
+-			girq->num_parents = 0;
+-	}
+-
+-	if (girq->num_parents) {
+-		int i;
+-
+-		gpio_irq_chip_set_chip(girq, &bflb_gpio_irqchip);
+-		girq->parent_handler = bflb_gpio_irq_handler;
+-
+-		girq->parents = devm_kmalloc_array(dev, girq->num_parents,
+-				sizeof(*girq->parents), GFP_KERNEL);
+-		if (!girq->parents)
+-			return -ENOMEM;
+-
+-		for (i = 0; i < girq->num_parents; i++) {
+-			ret = platform_get_irq(pdev, i);
+-			if (ret < 0)
+-				return ret;
+-
+-			girq->parents[i] = ret;
+-		}
+-
+-		girq->parent_handler_data = pctl;
+-		girq->default_type = IRQ_TYPE_NONE;
+-		girq->handler = handle_level_irq;
+-	}
+-
+ 	return devm_gpiochip_add_data(dev, &pctl->gpio_chip, pctl);
+ }
+ 
+@@ -902,8 +702,8 @@
+ {
+ 	if (func->ngroups >= func->ncap) {
+ 		func->ncap++;
+-		func->groups = devm_krealloc_array(bpctl->dev, func->groups,
+-						func->ncap, sizeof(*func->groups), GFP_KERNEL);
++		func->groups = devm_krealloc(bpctl->dev, func->groups,
++						array_size(func->ncap, sizeof(*func->groups)), GFP_KERNEL);
+ 		if (!func->groups)
+ 			return -ENOMEM;
+ 	}
+@@ -948,7 +748,7 @@
+ 	 * in device tree though.
+ 	 */
+ 	for_each_child_of_node(np, child) {
+-		if (of_property_present(child, "bflb,pins"))
++		if (of_find_property(child, "bflb,pins", NULL))
+ 			ngroups++;
+ 	}
+ 	bpctl->groups = devm_kcalloc(dev, ngroups, sizeof(*bpctl->groups),
+@@ -961,7 +761,7 @@
+ 		/* try to parse the pin group */
+ 		int has_func = 0;
+ 
+-		if (!of_property_present(child, "bflb,pins"))
++		if (!of_find_property(child, "bflb,pins", NULL))
+ 			continue;
+ 
+ 		grp = &bpctl->groups[bpctl->ngroups];
+@@ -1036,7 +836,7 @@
+ 		return err;
+ 
+ 	dev_info(&pdev->dev,
+-		"Bouffalo Lab pinctrl+GPIO+interrupt controller registered\n");
++		"Bouffalo Lab pinctrl and GPIO registered\n");
+ 	return 0;
+ }
+ 
+--- a/drivers/spi/spi-bflb.c
++++ b/drivers/spi/spi-bflb.c
+@@ -24,8 +24,12 @@
+ #define BL808_MM_SPI_PAD_ROLE_MASK	BIT(27)
+ #define BL808_MM_SPI_PAD_AS_MASTER	BIT(27)
+ 
+-#define BL808_SPI_CFG0_REG	0x1b0
+-#define BL808_SPI_CFG0_CLK_DIV_MASK	GENMASK(4, 0)
++/* SPI1 is clocked by the multimedia domain. */
++#define BL808_MM_CLK_CPU_REG		0x00
++#define BL808_MM_CLK_PERI_REG		0x10
++#define BL808_MM_SPI_CLK_SEL		BIT(7)
++#define BL808_MM_SPI_CLK_DIV_EN		BIT(23)
++#define BL808_MM_SPI_CLK_DIV		GENMASK(31, 24)
+ 
+ /* TX/RX fifo size in bytes */
+ #define BFLB_SPI_MAX_TXF_SIZE	32
+@@ -47,6 +51,7 @@
+ 	struct completion done;
+ 	/* global register map */
+ 	struct regmap *syscon_regmap;
++	struct regmap *mm_regmap;
+ 	struct device *dev;
+ 	/* current transfer info */
+ 	u32 tx_len;
+@@ -55,10 +60,10 @@
+ 	void *rx_buf;
+ 	u8 xfer_stride;
+ 	/* statistics */
+-	u64_stats_t txf_overflow;
+-	u64_stats_t txf_underflow;
+-	u64_stats_t rxf_overflow;
+-	u64_stats_t rxf_underflow;
++	atomic64_t txf_overflow;
++	atomic64_t txf_underflow;
++	atomic64_t rxf_overflow;
++	atomic64_t rxf_underflow;
+ 	/* debugfs entry */
+ 	struct dentry *dbgfs_dir;
+ };
+@@ -315,13 +320,13 @@
+ 	if (pending & SPI_INT_STS_FIFO_ERR) {
+ 		tmp = readl(spi->regs + SPI_FIFO_CFG0_REG_OFFSET);
+ 		if (tmp & SPI_FIFO_STS_TXF_OVFL)
+-			u64_stats_inc(&spi->txf_overflow);
++			atomic64_inc(&spi->txf_overflow);
+ 		if (tmp & SPI_FIFO_STS_TXF_UDFL)
+-			u64_stats_inc(&spi->txf_underflow);
++			atomic64_inc(&spi->txf_underflow);
+ 		if (tmp & SPI_FIFO_STS_RXF_OVFL)
+-			u64_stats_inc(&spi->rxf_overflow);
++			atomic64_inc(&spi->rxf_overflow);
+ 		if (tmp & SPI_FIFO_STS_RXF_UDFL)
+-			u64_stats_inc(&spi->rxf_underflow);
++			atomic64_inc(&spi->rxf_underflow);
+ 
+ 		/* clear pending fifo error status */
+ 		tmp = readl(spi->regs + SPI_FIFO_CFG0_REG_OFFSET);
+@@ -496,14 +501,14 @@
+ {
+ 	struct bflb_spi *spi = m->private;
+ 
+-	seq_printf(m, "tx fifo overflow\t\t%llu\n",
+-			u64_stats_read(&spi->txf_overflow));
+-	seq_printf(m, "tx fifo underflow\t\t%llu\n",
+-			u64_stats_read(&spi->txf_underflow));
+-	seq_printf(m, "rx fifo overflow\t\t%llu\n",
+-			u64_stats_read(&spi->rxf_overflow));
+-	seq_printf(m, "rx fifo underflow\t\t%llu\n",
+-			u64_stats_read(&spi->rxf_underflow));
++	seq_printf(m, "tx fifo overflow\t\t%lld\n",
++			atomic64_read(&spi->txf_overflow));
++	seq_printf(m, "tx fifo underflow\t\t%lld\n",
++			atomic64_read(&spi->txf_underflow));
++	seq_printf(m, "rx fifo overflow\t\t%lld\n",
++			atomic64_read(&spi->rxf_overflow));
++	seq_printf(m, "rx fifo underflow\t\t%lld\n",
++			atomic64_read(&spi->rxf_underflow));
+ 	return 0;
+ }
+ 
+@@ -530,8 +535,8 @@
+ 	unsigned int bus_div, spi_div0, spi_div1;
+ 	struct bflb_spi *spi = clk_hw_to_bflb_spi(hw);
+ 
+-	regmap_read(spi->syscon_regmap, BL808_SPI_CFG0_REG, &bus_div);
+-	bus_div = FIELD_GET(BL808_SPI_CFG0_CLK_DIV_MASK, bus_div);
++	regmap_read(spi->mm_regmap, BL808_MM_CLK_PERI_REG, &bus_div);
++	bus_div = FIELD_GET(BL808_MM_SPI_CLK_DIV, bus_div);
+ 	tmp = readl(spi->regs + SPI_PRD0_REG_OFFSET);
+ 	spi_div0 = FIELD_GET(SPI_PRD0_PHASE0_MASK, tmp);
+ 	spi_div1 = FIELD_GET(SPI_PRD0_PHASE1_MASK, tmp);
+@@ -569,9 +574,9 @@
+ 
+ 	bus_div = spi->bus_div > 0 ? spi->bus_div - 1 : 0;
+ 	spi_div = spi->spi_div > 0 ? spi->spi_div - 1 : 0;
+-	regmap_update_bits(spi->syscon_regmap, BL808_SPI_CFG0_REG,
+-			BL808_SPI_CFG0_CLK_DIV_MASK,
+-			FIELD_PREP(BL808_SPI_CFG0_CLK_DIV_MASK, bus_div));
++	regmap_update_bits(spi->mm_regmap, BL808_MM_CLK_PERI_REG,
++			BL808_MM_SPI_CLK_DIV,
++			FIELD_PREP(BL808_MM_SPI_CLK_DIV, bus_div));
+ 
+ 	tmp = FIELD_PREP(SPI_PRD0_START_MASK, spi_div) |
+ 		FIELD_PREP(SPI_PRD0_STOP_MASK, spi_div) |
+@@ -647,6 +652,11 @@
+ 					"syscon node to regmap failed\n");
+ 	}
+ 
++	spi->mm_regmap = syscon_regmap_lookup_by_phandle(np, "bflb,mm-syscon");
++	if (IS_ERR(spi->mm_regmap))
++		return dev_err_probe(spi->dev, PTR_ERR(spi->mm_regmap),
++				     "multimedia clock syscon unavailable\n");
++
+ 	spi->regs = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(spi->regs)) {
+ 		ret = PTR_ERR(spi->regs);
+@@ -654,26 +664,26 @@
+ 	}
+ 
+ 	/* spin up the controller clock before manipulating registers */
+-	spi->pclk = devm_clk_get_prepared(&pdev->dev, NULL);
++	spi->pclk = devm_clk_get(&pdev->dev, NULL);
+ 	if (IS_ERR(spi->pclk)) {
+ 		ret = PTR_ERR(spi->pclk);
+ 		return dev_err_probe(spi->dev, ret,
+ 					"unable to get and prepare clock\n");
+ 	}
+-	ret = clk_enable(spi->pclk);
++	ret = clk_prepare_enable(spi->pclk);
+ 	if (ret < 0)
+ 		return dev_err_probe(spi->dev, ret, "failed to enable clock\n");
+ 
+ 	irq = platform_get_irq(pdev, 0);
+ 	if (irq < 0) {
+-		clk_disable(spi->pclk);
++		clk_disable_unprepare(spi->pclk);
+ 		return dev_err_probe(spi->dev, -EINVAL, "failed to get irq\n");
+ 	}
+ 
+ 	ret = devm_request_irq(&pdev->dev, irq, bflb_spi_isr, 0,
+ 				dev_name(&pdev->dev), ctlr);
+ 	if (ret) {
+-		clk_disable(spi->pclk);
++		clk_disable_unprepare(spi->pclk);
+ 		return dev_err_probe(spi->dev, ret, "unable to request irq\n");
+ 	}
+ 
+@@ -707,15 +717,22 @@
+ 
+ 	ret = bflb_spi_register_clk_div(spi);
+ 	if (ret) {
+-		clk_disable(spi->pclk);
++		clk_disable_unprepare(spi->pclk);
+ 		return dev_err_probe(spi->dev, ret,
+ 				"failed to register clock divider %d\n", ret);
+ 	}
++	regmap_update_bits(spi->mm_regmap, BL808_MM_CLK_PERI_REG,
++			   BL808_MM_SPI_CLK_DIV_EN, 0);
++	regmap_update_bits(spi->mm_regmap, BL808_MM_CLK_CPU_REG,
++			   BL808_MM_SPI_CLK_SEL, 0);
++	regmap_update_bits(spi->mm_regmap, BL808_MM_CLK_PERI_REG,
++			   BL808_MM_SPI_CLK_DIV | BL808_MM_SPI_CLK_DIV_EN,
++			   BL808_MM_SPI_CLK_DIV_EN);
+ 	bflb_spi_init(spi);
+ 
+ 	ret = devm_spi_register_master(&pdev->dev, ctlr);
+ 	if (ret < 0) {
+-		clk_disable(spi->pclk);
++		clk_disable_unprepare(spi->pclk);
+ 		return dev_err_probe(spi->dev, ret,
+ 				"failed to register spi controller\n");
+ 	}
+@@ -724,7 +741,7 @@
+ 	return 0;
+ }
+ 
+-static void bflb_spi_remove(struct platform_device *pdev)
++static int bflb_spi_remove(struct platform_device *pdev)
+ {
+ 	u32 tmp;
+ 	struct spi_controller *ctlr = platform_get_drvdata(pdev);
+@@ -733,7 +750,8 @@
+ 	/* disable all the interrupts */
+ 	tmp = SPI_INT_CLR_ALL | SPI_INT_MASK_ALL;
+ 	writel(tmp, spi->regs + SPI_INT_REG_OFFSET);
+-	clk_disable(spi->pclk);
++	clk_disable_unprepare(spi->pclk);
++	return 0;
+ }
+ 
+ static const struct of_device_id bflb_spi_of_match[] = {
+@@ -745,7 +763,7 @@
+ 
+ static struct platform_driver bflb_spi_driver = {
+ 	.probe = bflb_spi_probe,
+-	.remove_new = bflb_spi_remove,
++	.remove = bflb_spi_remove,
+ 	.driver = {
+ 		.name = BFLB_SPI_DRIVER_NAME,
+ 		.of_match_table = bflb_spi_of_match,

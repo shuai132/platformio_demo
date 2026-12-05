@@ -146,7 +146,11 @@ class DockFrame {
 
  private:
   static uint16_t wireColor(uint16_t color) {
+#ifdef AQUARIUM_M1S_DOCK_LINUX
+    return color;
+#else
     return static_cast<uint16_t>((color << 8) | (color >> 8));
+#endif
   }
 
   static int ellipseSpan(int offset, int radius, int perpendicularRadius) {

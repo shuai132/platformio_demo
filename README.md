@@ -67,3 +67,5 @@ cmake --build .pio/m1s/cmake --target firmware
 ```
 
 固件生成在 `.pio/m1s/build/d0fw.bin`。保持 USB 连接到板子的 OTG 口，按住两颗侧边用户按键并短按 RST，松开 RST 后再松开侧键。虚拟盘出现后，将 `d0fw.bin` 复制到盘根目录，等待烧录完成。[Sipeed M1s Dock 上手指南](https://wiki.sipeed.com/hardware/zh/maix/m1s/other/start.html)
+
+板载屏、Linux 版鱼缸和 UART 烧录方式见 [M1s Dock Linux 5.10.4 构建说明](boards/m1s_dock/linux/README.md)。

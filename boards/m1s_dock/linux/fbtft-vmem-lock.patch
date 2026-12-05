@@ -1,0 +1,30 @@
+--- a/drivers/staging/fbtft/fbtft-core.c
++++ b/drivers/staging/fbtft/fbtft-core.c
+@@ -413,7 +413,9 @@
+ 
+ 	dev_dbg(info->dev,
+ 		"%s: count=%zd, ppos=%llu\n", __func__,  count, *ppos);
++	mutex_lock(&par->vmem_lock);
+ 	res = fb_sys_write(info, buf, count, ppos);
++	mutex_unlock(&par->vmem_lock);
+ 
+ 	/* TODO: only mark changed area update all for now */
+ 	par->fbtftops.mkdirty(info, -1, 0);
+@@ -699,6 +701,7 @@
+ 	par->debug = display->debug;
+ 	par->buf = buf;
+ 	spin_lock_init(&par->dirty_lock);
++	mutex_init(&par->vmem_lock);
+ 	par->bgr = pdata->bgr;
+ 	par->startbyte = pdata->startbyte;
+ 	par->init_sequence = init_sequence;
+--- a/drivers/staging/fbtft/fbtft.h
++++ b/drivers/staging/fbtft/fbtft.h
+@@ -203,6 +203,7 @@
+ 	u8 startbyte;
+ 	struct fbtft_ops fbtftops;
+ 	spinlock_t dirty_lock;
++	struct mutex vmem_lock;
+ 	unsigned int dirty_lines_start;
+ 	unsigned int dirty_lines_end;
+ 	struct {
