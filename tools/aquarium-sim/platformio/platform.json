@@ -1,0 +1,9 @@
+{
+  "name": "aquarium-sim",
+  "title": "SDL2 Aquarium Simulator",
+  "description": "Builds the host aquarium simulator with CMake.",
+  "version": "1.0.0",
+  "engines": {
+    "platformio": "^6"
+  }
+}

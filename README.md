@@ -20,6 +20,8 @@ pio run -e AQUARIUM_SIM -t aquarium-sim
 .pio/build/AQUARIUM_SIM/cmake/aquarium-sim
 ```
 
+PlatformIO 的默认 Build 和 `buildprog` 也会构建这个模拟器。`pio run -e AQUARIUM_SIM -t exec` 会构建并启动模拟器。
+
 也可以直接使用 CMake：
 
 ```sh
