@@ -1,5 +1,9 @@
 #include "aquarium_scene.h"
 
+#ifdef AQUARIUM_WASM_M5
+#include "wasm_renderer.h"
+#endif
+
 #ifdef AQUARIUM_M1S_DOCK
 #include "dock_frame.h"
 #else
@@ -54,6 +58,9 @@ constexpr uint8_t kImuAccelX = 0x3B;
 aquarium::Events manualEvents;
 uint16_t* dmaPixels;
 bool dmaFrameQueued;
+#ifdef AQUARIUM_WASM_M5
+bool useWasm;
+#endif
 aquarium::View viewMode = aquarium::View::Close;
 uint32_t fpsSampleStart;
 unsigned fpsFrames, fps;
@@ -154,12 +161,37 @@ float animationSeconds(uint64_t elapsedUs) {
   return elapsedUs / 1000000.0f;
 }
 
+#ifdef AQUARIUM_M5STICK_PLUS2
+void presentM5Frame(uint16_t* frame) {
+  if (dmaPixels) {
+    // Let the previous transfer overlap rendering, then release CS before reusing its buffer.
+    if (dmaFrameQueued) display.endWrite();
+    display.startWrite();
+    display.pushImageDMA(0, 0, aquarium::kWidth, aquarium::kHeight, frame, dmaPixels);
+    dmaFrameQueued = true;
+  } else {
+    display.pushImage(0, 0, aquarium::kWidth, aquarium::kHeight, frame);
+  }
+}
+#endif
+
 void drawFrame() {
   const float seconds = animationSeconds(animationUs);
 #ifdef AQUARIUM_M5STICK_PLUS2
   const aquarium::Events scheduled = aquarium::scheduledEvents(seconds);
-  aquarium::renderFrame(pixels, seconds, manualEvents.hookStart > scheduled.hookStart ? manualEvents : scheduled, viewMode);
-  if (animationUs < kFpsDisplayUs) aquarium::drawFps(pixels, fps);
+  const aquarium::Events& events = manualEvents.hookStart > scheduled.hookStart ? manualEvents : scheduled;
+  uint16_t* frame = pixels;
+#ifdef AQUARIUM_WASM_M5
+  if (useWasm) {
+    frame = renderWasmFrame(seconds, events, viewMode);
+    if (!frame) {
+      useWasm = false;
+      frame = pixels;
+    }
+  }
+#endif
+  if (frame == pixels) aquarium::renderFrame(frame, seconds, events, viewMode);
+  if (animationUs < kFpsDisplayUs) aquarium::drawFps(frame, fps);
 #else
   aquarium::renderFrame(pixels, seconds);
 #endif
@@ -172,17 +204,9 @@ void drawFrame() {
   dock_display_write(pixels, aquarium::kWidth, aquarium::kHeight);
 #elif defined(AQUARIUM_ESP32C3)
   queueEsp32C3Frame(pixels);
+#elif defined(AQUARIUM_M5STICK_PLUS2)
+  presentM5Frame(frame);
 #else
-#ifdef AQUARIUM_M5STICK_PLUS2
-  if (dmaPixels) {
-    // Let the previous transfer overlap rendering, then release CS before reusing its buffer.
-    if (dmaFrameQueued) display.endWrite();
-    display.startWrite();
-    display.pushImageDMA(0, 0, aquarium::kWidth, aquarium::kHeight, pixels, dmaPixels);
-    dmaFrameQueued = true;
-    return;
-  }
-#endif
   display.pushImage(0, 0, aquarium::kWidth, aquarium::kHeight, pixels);
 #endif
 }
@@ -266,6 +290,14 @@ void setup() {
     heap_caps_free(dmaPixels);
     dmaPixels = nullptr;
   }
+#endif
+#ifdef AQUARIUM_WASM_M5
+  if (dmaPixels) {
+    useWasm = startWasmRenderer() && benchmarkWasmRenderer(pixels, presentM5Frame);
+  } else {
+    Serial.println("WASM benchmark requires the M5 DMA buffer");
+  }
+  Serial.println(useWasm ? "Renderer: WASM" : "Renderer: native");
 #endif
   startAnimation(micros());
   Serial.println("Aquarium ready");

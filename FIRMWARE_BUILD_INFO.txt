@@ -7,7 +7,19 @@ PACKAGES:
  - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
 
 RAM:   [===       ]  26.7% (used 87380 bytes from 327680 bytes)
-Flash: [==        ]  18.8% (used 381189 bytes from 2031616 bytes)
+Flash: [==        ]  18.8% (used 381185 bytes from 2031616 bytes)
+
+# M5STICK_PLUS2_WASM
+
+PLATFORM: Espressif 32 (6.11.0) > ESP32 Pico Kit
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
+ - Zig @ 0.16.0
+
+RAM:   [===       ]  26.8% (used 87684 bytes from 327680 bytes)
+Flash: [===       ]  28.7% (used 582637 bytes from 2031616 bytes)
 
 # ESP32C3_NODEMCU_ST7789
 
