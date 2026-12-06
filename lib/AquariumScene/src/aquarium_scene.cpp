@@ -308,10 +308,6 @@ void drawWater(Neon& neon, float time) {
       neon.dot(center + Point{-radius * 0.56f, -height * 0.61f}, kCyan);
     }
   }
-  for (int i = 0; i < 9; ++i) {
-    const Point point{view.spreadX(20 + float(i * 47 % 244)), view.spreadY(24 + float(i * 37 % 182))};
-    neon.dot(point, sinf(time * 1.4f + i) > 0.75f ? kGold : kCurrent);
-  }
 }
 
 void drawKelp(Neon& n, float time) {
