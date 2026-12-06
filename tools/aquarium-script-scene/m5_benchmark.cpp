@@ -164,7 +164,26 @@ bool luaOk(int result) {
   return false;
 }
 
-bool startLua() {
+int writeLuaPixel(lua_State* state) {
+  const lua_Integer index = luaL_checkinteger(state, 2);
+  const lua_Integer color = luaL_checkinteger(state, 3);
+  luaL_argcheck(state, index > 0 && index <= lua_Integer(framePixels), 2, "pixel index out of range");
+  luaL_argcheck(state, color >= 0 && color <= UINT16_MAX, 3, "RGB565 value out of range");
+  auto* pixels = static_cast<uint16_t*>(lua_touserdata(state, lua_upvalueindex(1)));
+  pixels[index - 1] = uint16_t(color);
+  return 0;
+}
+
+void pushLuaFramebuffer() {
+  lua_newuserdatauv(lua, 0, 0);
+  lua_createtable(lua, 0, 1);
+  lua_pushlightuserdata(lua, frame);
+  lua_pushcclosure(lua, writeLuaPixel, 1);
+  lua_setfield(lua, -2, "__newindex");
+  lua_setmetatable(lua, -2);
+}
+
+bool startLua(bool direct) {
   lua = luaL_newstate();
   if (!lua) return false;
   luaL_requiref(lua, LUA_MATHLIBNAME, luaopen_math, 1);
@@ -173,8 +192,9 @@ bool startLua() {
   lua_pop(lua, 1);
   luaL_requiref(lua, LUA_TABLIBNAME, luaopen_table, 1);
   lua_pop(lua, 1);
-  if (!luaOk(luaL_loadbufferx(lua, luaScene, sizeof(luaScene) - 1, "scene.lua", "t")) ||
-      !luaOk(lua_pcall(lua, 0, 2, 0))) return false;
+  if (!luaOk(luaL_loadbufferx(lua, luaScene, sizeof(luaScene) - 1, "scene.lua", "t"))) return false;
+  if (direct) pushLuaFramebuffer();
+  if (!luaOk(lua_pcall(lua, direct ? 1 : 0, 2, 0))) return false;
   if (!lua_isfunction(lua, -2) || !lua_isfunction(lua, -1)) return false;
   luaSerializer = luaL_ref(lua, LUA_REGISTRYINDEX);
   luaDraw = luaL_ref(lua, LUA_REGISTRYINDEX);
@@ -354,8 +374,13 @@ void setup() {
   JS_FreeValue(js, jsDraw);
   JS_FreeContext(js);
   JS_FreeRuntime(jsRuntime);
-  if (!startLua() || !measure("lua", drawLua, exportLua, reference)) {
-    Serial.println("SCENE Lua failed");
+  if (!startLua(false) || !measure("lua-table", drawLua, exportLua, reference)) {
+    Serial.println("SCENE Lua table failed");
+    return;
+  }
+  lua_close(lua);
+  if (!startLua(true) || !measure("lua-rgb565", drawLua, nullptr, reference)) {
+    Serial.println("SCENE Lua RGB565 failed");
     return;
   }
   lua_close(lua);

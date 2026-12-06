@@ -1,5 +1,6 @@
 local width, height = 240, 135
-local pixels, rows = {}, {}
+local pixels = ... or {}
+local rows = {}
 local abs, ceil, floor, min, max, sqrt = math.abs, math.ceil, math.floor, math.min, math.max, math.sqrt
 local body = {0xfa32, 0xfe8c, 0x2b4e, 0x736e, 0x2c39}
 local trim = {0xfd66, 0xfd28, 0x3276, 0xf63e, 0xff66}
