@@ -111,7 +111,13 @@ class Neon {
   }
 
   void oval(Point center, int rx, int ry, const Ink& ink) {
-    const int x = view_->xPixel(lroundf(center.x)), y = view_->yPixel(lroundf(center.y));
+    ovalAt(center, 0, 0, rx, ry, ink);
+  }
+
+  // Anchor small adjoining details to the same pixel before applying offsets.
+  void ovalAt(Point anchor, int offsetX, int offsetY, int rx, int ry, const Ink& ink) {
+    const int x = view_->xPixel(lroundf(anchor.x)) + view_->scale(offsetX);
+    const int y = view_->yPixel(lroundf(anchor.y)) + view_->scale(offsetY);
     rx = view_->scale(rx);
     ry = view_->scale(ry);
     for (int dy = -ry; dy <= ry; ++dy) {
@@ -498,10 +504,11 @@ void drawAnglerfish(Neon& canvas, float time) {
   n.fill(c, rightTooth, teeth);
   n.fill(c, lowerTooth, teeth);
 
-  n.oval(c + Point{10, -8}, 6, 5, skin);
-  n.oval(c + Point{11, -8}, 4, 4, kWhite);
-  n.oval(c + Point{12, -8}, 2, 3, kDarkEye);
-  n.dot(c + Point{11, -9}, kWhite);
+  const Point eye = c + Point{11, -8};
+  n.ovalAt(eye, -2, 0, 6, 5, skin);
+  n.oval(eye, 4, 4, kWhite);
+  n.ovalAt(eye, 2, 0, 2, 3, kDarkEye);
+  n.ovalAt(eye, 2, -2, 0, 0, kWhite);
   constexpr Point gill[] = {{-7, -3}, {-10, -1}, {-10, 2}, {-8, 5}};
   n.path(c, gill, outline);
   n.dot(c + Point{-14, -3}, kCyan);
