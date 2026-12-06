@@ -404,10 +404,10 @@ SwimStroke sampleSwim(float time, const SwimRhythm& rhythm) {
   return {rhythm.coastSpeed * elapsed + rhythm.boostSpeed * boost, tail};
 }
 
-constexpr SwimRhythm kLongFishRhythm{3.4f, 0.55f, 2.05f, 17, 19, 0.40f};
-constexpr SwimRhythm kClownfishRhythm{1.45f, 0.24f, 0.46f, 8, 31, 0.62f};
-constexpr SwimRhythm kBlueTangRhythm{2.14f, 0.32f, 1.25f, 18, 41, 1.07f};
-constexpr SwimRhythm kFastFishRhythm{1.65f, 0.36f, 0.96f, 85, 100, 0.20f};
+constexpr SwimRhythm kLongFishRhythm{3.4f, 0.55f, 2.05f, 27, 24, 0.40f};
+constexpr SwimRhythm kClownfishRhythm{1.45f, 0.24f, 0.46f, 17, 36, 0.62f};
+constexpr SwimRhythm kBlueTangRhythm{2.14f, 0.32f, 1.25f, 29, 49, 1.07f};
+constexpr SwimRhythm kFastFishRhythm{1.65f, 0.36f, 0.96f, 105, 115, 0.20f};
 
 unsigned routeHash(unsigned seed) {
   seed ^= seed >> 16;
@@ -474,7 +474,7 @@ void drawFish(Neon& canvas, float time) {
 }
 
 void drawAngelfish(Neon& canvas, float time) {
-  const FishPose pose = followFishRoute({55, 126, 28, 0x36f1u, true}, time, 12 * time);
+  const FishPose pose = followFishRoute({55, 126, 28, 0x36f1u, true}, time, 21 * time);
   const Point center = pose.center;
   Neon neon = canvas.mirroredAt(center.x, !pose.right);
   const float flutter = 2.0f * sinf(time * 8);
@@ -514,7 +514,7 @@ void drawReefFish(Neon& canvas, float time) {
   n.dot(tang + Point{-9, -2}, kWhite);
 
   // Longnose butterflyfish: pointed snout, yellow flank and a black eye stripe.
-  const FishPose butterflyPose = followFishRoute({21, 76, 30, 0x512bu, true}, time, 15 * time);
+  const FishPose butterflyPose = followFishRoute({21, 76, 30, 0x512bu, true}, time, 25 * time);
   const Point butterfly = butterflyPose.center;
   n = canvas.mirroredAt(butterfly.x, !butterflyPose.right);
   const float flick = 2 * sinf(time * 7);
@@ -548,7 +548,7 @@ void drawFastFish(Neon& canvas, float time) {
 void drawSchool(Neon& canvas, float time) {
   for (int i = 0; i < 5; ++i) {
     const FishRoute route{45.0f + i * 31, 37.0f + i * 8, 18, 0x991du + 137u * i, i % 2 == 0};
-    const FishPose pose = followFishRoute(route, time, time * (19 + (i * 5) % 7));
+    const FishPose pose = followFishRoute(route, time, time * (29 + (i * 5) % 7));
     const Point center = pose.center;
     Neon neon = canvas.mirroredAt(center.x, !pose.right);
     const float flick = 1.4f * sinf(time * 9 + i);
@@ -598,7 +598,7 @@ constexpr Ink kPore({202, 151, 49});
 
 void drawSurfaceSwimmers(Neon& neon, float time) {
   // The two animals use different rhythms: flapping wings and slow paddle strokes.
-  const Point ray{swimX(time, 37, 10), spreadY(28) + 9 * sinf(time * 0.83f)};
+  const Point ray{swimX(time, 37, 18), spreadY(28) + 9 * sinf(time * 0.83f)};
   const float flap = 5 * sinf(time * 2.8f);
   const Point wings[] = {{13, 0},         {7, -4},         {-9, -10 - flap}, {-14, -9 - flap}, {-10, -3}, {-8, 0},
                          {-13, 8 + flap}, {-10, 9 + flap}, {6, 4},           {13, 1},          {13, 0}};
@@ -737,7 +737,7 @@ DepthPass selectDepthPass(float time) {
   const unsigned camera = routeHash(slot + 0xb35au);
   const bool fromRight = (slot % 2 == 0) != (routeHash(slot / 2 + 0x31u) % 2 != 0);
   const float offset = slot == 0 ? 0.0f : 0.4f + (route & 255) * (2.6f / 255);
-  const float tempo = 0.91f + ((route >> 8) & 255) * (0.24f / 255);
+  const float tempo = 1.18f + ((route >> 8) & 255) * (0.31f / 255);
   const unsigned order = routeHash(slot / 3 + 0x62afu);
   const auto motion = static_cast<DepthMotion>(((order & 1 ? slot % 3 : 2 - slot % 3) + ((order >> 1) % 3)) % 3);
   const float side = (camera & 1) ? 1.0f : -1.0f;
