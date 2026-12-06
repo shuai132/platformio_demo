@@ -54,4 +54,4 @@ PACKAGES:
  - Zig @ 0.16.0
 
 RAM:   [===       ]  26.7% (used 87548 bytes from 327680 bytes)
-Flash: [====      ]  43.8% (used 889909 bytes from 2031616 bytes)
+Flash: [=======   ]  65.1% (used 1321633 bytes from 2031616 bytes)

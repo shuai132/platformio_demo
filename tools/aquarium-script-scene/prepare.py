@@ -2,8 +2,10 @@
 """Stage the M5 hand-written aquarium benchmark outside the firmware sources."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +14,7 @@ tools = Path(__file__).resolve().parent
 project = tools.parents[1]
 
 
-def copy_quickjs(upstream, target):
+def copy_quickjs(upstream, target, desktop):
     target.mkdir(exist_ok=True)
     for header in upstream.glob("*.h"):
         shutil.copyfile(header, target / header.name)
@@ -20,18 +22,23 @@ def copy_quickjs(upstream, target):
         shutil.copyfile(upstream / f"{name}.c", target / f"{name}.c")
     core = target / "quickjs.c"
     source = core.read_text().replace("#define CONFIG_ATOMICS", "/* Single-task M5 benchmark. */")
-    source = source.replace(
-        "return malloc_usable_size((void *)ptr);",
-        "return ptr ? heap_caps_get_allocated_size((void *)ptr) : 0;",
-    ).replace("res = -tm.tm_gmtoff / 60;", "res = 0;")
-    core.write_text('#include <esp_heap_caps.h>\n#define CONFIG_VERSION "2024-01-13"\n' + source)
+    version = '#define CONFIG_VERSION "2024-01-13"\n'
+    if not desktop:
+        source = source.replace(
+            "return malloc_usable_size((void *)ptr);",
+            "return ptr ? heap_caps_get_allocated_size((void *)ptr) : 0;",
+        ).replace("res = -tm.tm_gmtoff / 60;", "res = 0;")
+        version = '#include <esp_heap_caps.h>\n' + version
+    core.write_text(version + source)
 
 
-def copy_lua(upstream, target):
+def copy_lua(upstream, target, desktop):
     target.mkdir(exist_ok=True)
     for file in (upstream / "src").iterdir():
         if file.suffix in {".c", ".h"} and file.name not in {"lua.c", "luac.c"}:
             shutil.copyfile(file, target / file.name)
+    if desktop:
+        return
     config = target / "luaconf.h"
     source = config.read_text().replace("#if defined(LLONG_MAX)", "#if defined(__LONG_LONG_MAX__)")
     source = source.replace("\t\tLLONG_MAX", "\t\t__LONG_LONG_MAX__")
@@ -50,21 +57,27 @@ def embed_image(binary, header, name, prefix=""):
         output.write("};\n")
 
 
-def build_guests(workspace, src, riscv_prefix):
-    sources = [str(tools / name) for name in ("scene.cpp", "guest_scene.cpp")]
+def build_guests(workspace, src, riscv_prefix, full):
+    guest = tools / "guest_scene.cpp"
+    scene_sources = project / "lib/AquariumScene/src"
+    sources = [str(tools / ("full_scene.cpp" if full else "scene.cpp")), str(guest)]
+    if full:
+        sources += ["-I", str(scene_sources), str(scene_sources / "aquarium_scene.cpp")]
+    dimensions = ["-DAQUARIUM_FRAME_WIDTH=240", "-DAQUARIUM_FRAME_HEIGHT=135"]
     common = ["-std=c++17", "-O3", "-fno-inline-functions", "-fno-exceptions", "-fno-rtti"]
 
     wasm = workspace / "scene.wasm"
     subprocess.run([
         "zig", "c++", "-target", "wasm32-wasi", "-mcpu=mvp", "-mexec-model=reactor",
-        *common, "-Wl,--export=draw_scene,-z,stack-size=16384,--strip-all",
+        *common, *dimensions, "-Wno-nullability-completeness",
+        "-Wl,--export=draw_scene,-z,stack-size=16384,--strip-all",
         *sources, "-o", str(wasm),
     ], check=True)
     embed_image(wasm, src / "wasm_scene.inc", "wasmScene")
 
     elf, binary = workspace / "scene-rv32im.elf", workspace / "scene-rv32im.bin"
     subprocess.run([
-        riscv_prefix + "g++", "-march=rv32im", "-mabi=ilp32", *common,
+        riscv_prefix + "g++", "-march=rv32im", "-mabi=ilp32", *common, *dimensions,
         "-mno-relax", "-msmall-data-limit=0", "-ffunction-sections", "-fdata-sections",
         "-nostartfiles", "-nostdlib", f"-Wl,--gc-sections,--no-relax,-T,{tools / 'guest.ld'}",
         *sources, "-Wl,--start-group", "-lm", "-lc", "-lgcc", "-Wl,--end-group",
@@ -93,7 +106,7 @@ def copy_wasm3(src):
     shutil.copyfile(tools_dir / "wasm3_dispatch.h", target / "wasm3_dispatch.h")
 
 
-def stage(workspace, quickjs, lua, rv32, riscv_prefix):
+def stage(workspace, quickjs, lua, rv32, riscv_prefix, full, desktop):
     if not (quickjs / "VERSION").exists() or (quickjs / "VERSION").read_text().strip() != "2024-01-13":
         raise SystemExit("Use the unpacked QuickJS 2024-01-13 source.")
     if '#define LUA_VERSION_RELEASE\t"8"' not in (lua / "src/lua.h").read_text():
@@ -102,17 +115,28 @@ def stage(workspace, quickjs, lua, rv32, riscv_prefix):
     src.mkdir(parents=True, exist_ok=True)
     for name in ("m5_benchmark.cpp", "scene.cpp", "scene.h"):
         shutil.copyfile(tools / name, src / name)
-    copy_quickjs(quickjs, src / "quickjs")
-    copy_lua(lua, src / "lua")
+    if full:
+        shutil.copyfile(tools / "full_scene.cpp", src / "scene.cpp")
+        scene_sources = project / "lib/AquariumScene/src"
+        for name in ("aquarium_scene.cpp", "aquarium_scene.h"):
+            shutil.copyfile(scene_sources / name, src / name)
+    else:
+        for name in ("aquarium_scene.cpp", "aquarium_scene.h"):
+            (src / name).unlink(missing_ok=True)
+    copy_quickjs(quickjs, src / "quickjs", desktop)
+    copy_lua(lua, src / "lua", desktop)
     copy_wasm3(src)
     shutil.copyfile(rv32, src / "mini-rv32ima.h")
-    build_guests(workspace, src, riscv_prefix)
+    build_guests(workspace, src, riscv_prefix, full)
     with (src / "script_sources.inc").open("w") as header:
         for kind, name in (("javascript", "scene.js"), ("lua", "scene.lua")):
-            script = (tools / name).read_text()
+            script = (tools / ("full_" + name if full else name)).read_text()
             if ')SCENE"' in script:
                 raise SystemExit(f"{name} contains the embedding delimiter")
             header.write(f'constexpr char {kind}Scene[] = R"SCENE({script})SCENE";\n')
+    if desktop:
+        return
+
     config = workspace / "platformio.ini"
     config.write_text((project / "platformio.ini").read_text() + """
 [env:M5STICK_PLUS2_SCRIPT_SCENE]
@@ -123,6 +147,29 @@ build_flags =
 """)
 
 
+def run_desktop(workspace):
+    src, build = workspace / "src", workspace / "objects"
+    build.mkdir(exist_ok=True)
+    cc, cxx = os.environ.get("CC", "cc"), os.environ.get("CXX", "c++")
+    c_sources = sorted(src.glob("*/*.c"))
+
+    def compile_c(source):
+        output = build / f"{source.parent.name}-{source.stem}.o"
+        subprocess.run([cc, "-std=gnu11", "-O3", "-D_GNU_SOURCE", "-c", str(source), "-o", str(output)], check=True)
+        return str(output)
+
+    with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 8)) as executor:
+        objects = list(executor.map(compile_c, c_sources))
+    sdl = shlex.split(subprocess.check_output(["sdl2-config", "--cflags", "--libs"], text=True))
+    binary = workspace / "aquarium-benchmark"
+    subprocess.run([
+        cxx, "-std=c++17", "-O3", "-ffp-contract=off", "-DAQUARIUM_DESKTOP_BENCHMARK",
+        "-DAQUARIUM_FRAME_WIDTH=240", "-DAQUARIUM_FRAME_HEIGHT=135",
+        *(str(source) for source in sorted(src.glob("*.cpp"))), *objects, *sdl, "-o", str(binary),
+    ], check=True)
+    subprocess.run([str(binary)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path, help="dedicated staging directory")
@@ -130,10 +177,17 @@ def main():
     parser.add_argument("--lua", required=True, type=Path, help="unpacked Lua 5.4.8")
     parser.add_argument("--rv32", required=True, type=Path, help="pinned mini-rv32ima.h")
     parser.add_argument("--riscv-prefix", default="riscv32-esp-elf-", help="RV32 compiler command prefix")
+    parser.add_argument("--desktop", action="store_true", help="build and run the SDL2 desktop benchmark")
+    parser.add_argument("--simple", action="store_true", help="build the buffer microbenchmark scene")
     parser.add_argument("--upload-port", help="upload after building")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
-    stage(workspace, args.quickjs, args.lua, args.rv32, args.riscv_prefix)
+    if args.desktop and args.upload_port:
+        parser.error("--upload-port requires the M5 firmware build")
+    stage(workspace, args.quickjs, args.lua, args.rv32, args.riscv_prefix, not args.simple, args.desktop)
+    if args.desktop:
+        run_desktop(workspace)
+        return
     env = dict(os.environ, PLATFORMIO_SRC_DIR=str(workspace / "src"), PLATFORMIO_BUILD_DIR=str(workspace / "build"))
     command = ["pio", "run", "-c", str(workspace / "platformio.ini"), "-e", "M5STICK_PLUS2_SCRIPT_SCENE"]
     if args.upload_port:
