@@ -15,6 +15,9 @@
 #endif
 #endif
 
+#ifdef AQUARIUM_ESP8266
+#include <coredecls.h>
+#endif
 #ifdef AQUARIUM_M5STICK_PLUS2
 #include <Wire.h>
 #include <esp_heap_caps.h>
@@ -33,6 +36,9 @@ TFT_eSPI display;
 #ifdef AQUARIUM_M5STICK_PLUS2
 constexpr int kDisplayRotation = 1;
 static_assert(aquarium::kWidth == TFT_HEIGHT && aquarium::kHeight == TFT_WIDTH, "Panel dimensions must match the renderer");
+#elif defined(AQUARIUM_ESP8266)
+constexpr int kDisplayRotation = 0;
+static_assert(aquarium::kWidth * 2 == TFT_WIDTH && aquarium::kHeight * 2 == TFT_HEIGHT, "The renderer must use half the panel size");
 #else
 constexpr int kDisplayRotation = 0;
 static_assert(aquarium::kWidth == TFT_WIDTH && aquarium::kHeight == TFT_HEIGHT, "Panel dimensions must match the renderer");
@@ -175,6 +181,24 @@ void presentM5Frame(uint16_t* frame) {
 }
 #endif
 
+#ifdef AQUARIUM_ESP8266
+void presentEsp8266Frame() {
+  uint16_t row[TFT_WIDTH];
+  display.startWrite();
+  display.setAddrWindow(0, 0, TFT_WIDTH, TFT_HEIGHT);
+  const uint16_t* source = pixels;
+  for (int y = 0; y < aquarium::kHeight; ++y, source += aquarium::kWidth) {
+    for (int x = 0; x < aquarium::kWidth; ++x) {
+      row[x * 2] = source[x];
+      row[x * 2 + 1] = source[x];
+    }
+    display.pushPixels(row, TFT_WIDTH);
+    display.pushPixels(row, TFT_WIDTH);
+  }
+  display.endWrite();
+}
+#endif
+
 void drawFrame() {
   const float seconds = animationSeconds(animationUs);
 #ifdef AQUARIUM_M5STICK_PLUS2
@@ -206,6 +230,8 @@ void drawFrame() {
   queueEsp32C3Frame(pixels);
 #elif defined(AQUARIUM_M5STICK_PLUS2)
   presentM5Frame(frame);
+#elif defined(AQUARIUM_ESP8266)
+  presentEsp8266Frame();
 #else
   display.pushImage(0, 0, aquarium::kWidth, aquarium::kHeight, pixels);
 #endif
@@ -280,6 +306,12 @@ void setup() {
 #ifdef AQUARIUM_ESP32C3
   initEsp32C3Display();
 #else
+#ifdef AQUARIUM_ESP8266
+  // Link the Arduino core entry point that allocates the larger scene stack in DRAM.
+  disable_extra4k_at_link_time();
+  pinMode(TFT_BL, OUTPUT);
+  digitalWrite(TFT_BL, HIGH);
+#endif
   display.init();
   display.setRotation(kDisplayRotation);
   display.setSwapBytes(true);  // AquariumScene produces host-endian RGB565.
@@ -299,6 +331,9 @@ void setup() {
   }
 #endif
   startAnimation(micros());
+#ifdef AQUARIUM_ESP8266
+  digitalWrite(TFT_BL, LOW);
+#endif
 #ifdef AQUARIUM_WASM_M5
   Serial.println(useWasm ? "Renderer: WASM (send b to benchmark)" : "Renderer: native");
 #endif

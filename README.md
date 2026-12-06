@@ -7,6 +7,7 @@
 | --- | --- | --- |
 | M5StickC Plus2（ESP32） | 240×135 | PlatformIO `M5STICK_PLUS2` |
 | ESP32-C3 NodeMCU + ST7789 | 240×240 | PlatformIO `ESP32C3_NODEMCU_ST7789` |
+| ESP8266 NodeMCU + ST7789 | 240×240 | PlatformIO `ESP8266_NODEMCU_ST7789` |
 | M1s Dock FreeRTOS | 280×240 | PlatformIO `M1S_DOCK` |
 | M1s Dock Linux | 280×240 | [Linux 镜像构建](boards/m1s_dock/linux/README.md) |
 | PC 模拟器 | 240×240 | [PlatformIO `AQUARIUM_SIM` / CMake](#pc-实时模拟与动画移植) |
@@ -81,6 +82,30 @@ SCL 和 SDA 分别是 SPI 时钟和数据输入。此配置用于无 CS 的七�
 pio run -e ESP32C3_NODEMCU_ST7789
 pio run -e ESP32C3_NODEMCU_ST7789 -t upload
 ```
+
+## ESP8266 NodeMCU + ST7789
+
+接线沿用 SmallDesktopDisplay 的 NodeMCU 1.0（ESP-12E）和 240×240 ST7789。CPU 运行在 160 MHz，使用 40 MHz 硬件 SPI。背光为低电平点亮，在第一帧写完后开启。
+
+| 屏幕丝印 | NodeMCU |
+| --- | --- |
+| VCC | 3V3 |
+| GND | GND |
+| SCL / SCK | D5（GPIO14） |
+| SDA / MOSI | D7（GPIO13） |
+| RES / RST | D4（GPIO2） |
+| DC | D3（GPIO0） |
+| CS | D8（GPIO15） |
+| BLK / LCDBL | D1（GPIO5） |
+
+上电自动播放鱼缸动画和定时鱼钩。RGB565 动画缓冲区为 120×120，占 28,800 字节。每个渲染像素扩展为屏幕上的 2×2 像素，使用 480 字节行缓冲逐行发送。渲染任务预留 8 KiB 栈空间供角色和 2.5D 大鱼绘制使用。
+
+```sh
+pio run -e ESP8266_NODEMCU_ST7789
+pio run -e ESP8266_NODEMCU_ST7789 -t upload
+```
+
+如果 USB 上传停在 `Connecting...`，在 esptool 等待连接时短按板上的 RST。
 
 ## Sipeed M1s Dock
 

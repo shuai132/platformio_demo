@@ -32,6 +32,18 @@ PACKAGES:
 RAM:   [=======   ]  74.7% (used 244784 bytes from 327680 bytes)
 Flash: [===       ]  27.6% (used 361850 bytes from 1310720 bytes)
 
+# ESP8266_NODEMCU_ST7789
+
+PLATFORM: Espressif 8266 (4.2.1) > NodeMCU 1.0 (ESP-12E Module)
+PACKAGES:
+ - framework-arduinoespressif8266 @ 3.30102.0 (3.1.2)
+ - tool-esptool @ 1.413.0 (4.13)
+ - tool-esptoolpy @ 1.30000.201119 (3.0.0)
+ - toolchain-xtensa @ 2.100300.220621 (10.3.0)
+
+RAM:   [========= ]  85.0% (used 69668 bytes from 81920 bytes)
+Flash: [===       ]  34.0% (used 355395 bytes from 1044464 bytes)
+
 # M1S_DOCK
 
 PLATFORM: Bouffalo Lab BL808 > Sipeed M1s Dock (C906)
