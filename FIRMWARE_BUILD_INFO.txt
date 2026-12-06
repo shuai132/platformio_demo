@@ -6,8 +6,8 @@ PACKAGES:
  - tool-esptoolpy @ 1.40501.0 (4.5.1)
  - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
 
-RAM:   [===       ]  26.6% (used 87000 bytes from 327680 bytes)
-Flash: [==        ]  17.5% (used 354517 bytes from 2031616 bytes)
+RAM:   [===       ]  26.7% (used 87380 bytes from 327680 bytes)
+Flash: [==        ]  18.2% (used 369745 bytes from 2031616 bytes)
 
 # ESP32C3_NODEMCU_ST7789
 

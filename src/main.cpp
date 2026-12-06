@@ -13,6 +13,7 @@
 
 #ifdef AQUARIUM_M5STICK_PLUS2
 #include <Wire.h>
+#include <esp_heap_caps.h>
 #endif
 
 namespace {
@@ -49,6 +50,8 @@ constexpr uint8_t kImuAccelConfig = 0x1C;
 constexpr uint8_t kImuAccelX = 0x3B;
 
 aquarium::Events manualEvents;
+uint16_t* dmaPixels;
+bool dmaFrameQueued;
 bool rawButtonPressed;
 bool buttonPressed;
 uint32_t buttonChangedAt;
@@ -164,6 +167,16 @@ void drawFrame() {
 #elif defined(AQUARIUM_ESP32C3)
   queueEsp32C3Frame(pixels);
 #else
+#ifdef AQUARIUM_M5STICK_PLUS2
+  if (dmaPixels) {
+    // Let the previous transfer overlap rendering, then release CS before reusing its buffer.
+    if (dmaFrameQueued) display.endWrite();
+    display.startWrite();
+    display.pushImageDMA(0, 0, aquarium::kWidth, aquarium::kHeight, pixels, dmaPixels);
+    dmaFrameQueued = true;
+    return;
+  }
+#endif
   display.pushImage(0, 0, aquarium::kWidth, aquarium::kHeight, pixels);
 #endif
 }
@@ -224,6 +237,13 @@ void setup() {
   display.init();
   display.setRotation(kDisplayRotation);
   display.setSwapBytes(true);  // AquariumScene produces host-endian RGB565.
+#endif
+#ifdef AQUARIUM_M5STICK_PLUS2
+  dmaPixels = static_cast<uint16_t*>(heap_caps_malloc(sizeof(pixels), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+  if (dmaPixels && !display.initDMA()) {
+    heap_caps_free(dmaPixels);
+    dmaPixels = nullptr;
+  }
 #endif
   startAnimation(micros());
   Serial.println("Aquarium ready");

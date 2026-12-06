@@ -54,7 +54,7 @@ void draw(float seconds) {
 
 ## M5StickC Plus2
 
-使用内置 240×135 屏幕。按正面的 A 键或短促地晃一下设备，可以立即触发鱼钩。
+使用内置 240×135 屏幕，SPI 时钟为 80 MHz。DMA 发送上一帧时可以绘制下一帧。按正面的 A 键或短促地晃一下设备，可以立即触发鱼钩。
 
 ```sh
 pio run -e M5STICK_PLUS2
