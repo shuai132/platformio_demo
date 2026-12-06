@@ -55,3 +55,16 @@ PACKAGES:
 
 RAM:   [===       ]  26.7% (used 87548 bytes from 327680 bytes)
 Flash: [=======   ]  65.1% (used 1321633 bytes from 2031616 bytes)
+
+# M5STICK_PLUS2_SCRIPT_SCENE_FLOAT32
+
+PLATFORM: Espressif 32 (6.11.0) > ESP32 Pico Kit
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
+ - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+ - Zig @ 0.16.0
+
+RAM:   [===       ]  26.7% (used 87372 bytes from 327680 bytes)
+Flash: [====      ]  39.6% (used 804493 bytes from 2031616 bytes)

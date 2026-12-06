@@ -29,6 +29,12 @@ python3 tools/aquarium-script-scene/prepare.py .pio/script-scene \
 
 用 `--simple` 可运行原先的简化缓冲区基准。主测试默认取 M5 开机时的近景。
 
+## QuickJS 单精度实验
+
+在默认的正式场景构建命令上加 `--quickjs-float32`，会在 M5 上测试原生和实验版 QuickJS。实验版用 binary32 存储普通的小范围小数，常用算术、比较和部分 `Math` 函数走 `float` 路径，保留原来的整数表示以及大数的 binary64 表示，避免破坏鱼群路线的 32 位种子。显示接口和 JS 场景源码沿用主测试。这个模式会改变 `Number` 的舍入行为，仅用于基准。
+
+加 `--quickjs-only` 可在同样的两条测试路径中运行默认 QuickJS。默认构建继续使用标准的 QuickJS 数值行为。
+
 ## Mac 桌面基准
 
 安装 SDL2 开发包后，在同一条 `prepare.py` 命令上加 `--desktop`，使用单独的工作目录，例如 `.pio/script-scene-mac`。它用本机 C/C++ 编译器构建运行时，启动 SDL2 窗口并跑完同一组 240×135 近景帧。普通模拟器的 240×240 设置独立于这组硬件对比。桌面按绘制耗时和 M5 比较，SDL 提交单独计时。

@@ -10,6 +10,8 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from quickjs_float32 import patch_float32
+
 tools = Path(__file__).resolve().parent
 project = tools.parents[1]
 
@@ -106,7 +108,7 @@ def copy_wasm3(src):
     shutil.copyfile(tools_dir / "wasm3_dispatch.h", target / "wasm3_dispatch.h")
 
 
-def stage(workspace, quickjs, lua, rv32, riscv_prefix, full, desktop):
+def stage(workspace, quickjs, lua, rv32, riscv_prefix, full, desktop, quickjs_only, quickjs_float32):
     if not (quickjs / "VERSION").exists() or (quickjs / "VERSION").read_text().strip() != "2024-01-13":
         raise SystemExit("Use the unpacked QuickJS 2024-01-13 source.")
     if '#define LUA_VERSION_RELEASE\t"8"' not in (lua / "src/lua.h").read_text():
@@ -124,6 +126,8 @@ def stage(workspace, quickjs, lua, rv32, riscv_prefix, full, desktop):
         for name in ("aquarium_scene.cpp", "aquarium_scene.h"):
             (src / name).unlink(missing_ok=True)
     copy_quickjs(quickjs, src / "quickjs", desktop)
+    if quickjs_float32:
+        patch_float32(src / "quickjs")
     copy_lua(lua, src / "lua", desktop)
     copy_wasm3(src)
     shutil.copyfile(rv32, src / "mini-rv32ima.h")
@@ -137,14 +141,20 @@ def stage(workspace, quickjs, lua, rv32, riscv_prefix, full, desktop):
     if desktop:
         return
 
+    environment = "M5STICK_PLUS2_SCRIPT_SCENE_FLOAT32" if quickjs_float32 else "M5STICK_PLUS2_SCRIPT_SCENE"
+    flags = ""
+    if quickjs_only or quickjs_float32:
+        flags += "    -DAQUARIUM_QUICKJS_ONLY\n"
+    if quickjs_float32:
+        flags += "    -DAQUARIUM_QUICKJS_FLOAT32\n"
     config = workspace / "platformio.ini"
-    config.write_text((project / "platformio.ini").read_text() + """
-[env:M5STICK_PLUS2_SCRIPT_SCENE]
+    config.write_text((project / "platformio.ini").read_text() + f"\n[env:{environment}]" + """
 extends = env:M5STICK_PLUS2
 build_flags =
     ${env:M5STICK_PLUS2.build_flags}
     -DBOARD_HAS_PSRAM
-""")
+""" + flags)
+    return environment
 
 
 def run_desktop(workspace):
@@ -178,18 +188,24 @@ def main():
     parser.add_argument("--rv32", required=True, type=Path, help="pinned mini-rv32ima.h")
     parser.add_argument("--riscv-prefix", default="riscv32-esp-elf-", help="RV32 compiler command prefix")
     parser.add_argument("--desktop", action="store_true", help="build and run the SDL2 desktop benchmark")
+    parser.add_argument("--quickjs-only", action="store_true", help="run only the native and QuickJS paths on M5")
+    parser.add_argument("--quickjs-float32", action="store_true",
+                        help="run the M5 QuickJS experiment with single-precision Number arithmetic")
     parser.add_argument("--simple", action="store_true", help="build the buffer microbenchmark scene")
     parser.add_argument("--upload-port", help="upload after building")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     if args.desktop and args.upload_port:
         parser.error("--upload-port requires the M5 firmware build")
-    stage(workspace, args.quickjs, args.lua, args.rv32, args.riscv_prefix, not args.simple, args.desktop)
+    if args.desktop and (args.quickjs_only or args.quickjs_float32):
+        parser.error("the QuickJS experiment switches require a 32-bit M5 firmware build")
+    environment = stage(workspace, args.quickjs, args.lua, args.rv32, args.riscv_prefix, not args.simple,
+                        args.desktop, args.quickjs_only, args.quickjs_float32)
     if args.desktop:
         run_desktop(workspace)
         return
     env = dict(os.environ, PLATFORMIO_SRC_DIR=str(workspace / "src"), PLATFORMIO_BUILD_DIR=str(workspace / "build"))
-    command = ["pio", "run", "-c", str(workspace / "platformio.ini"), "-e", "M5STICK_PLUS2_SCRIPT_SCENE"]
+    command = ["pio", "run", "-c", str(workspace / "platformio.ini"), "-e", environment]
     if args.upload_port:
         command += ["-t", "upload", "--upload-port", args.upload_port]
     subprocess.run(command, cwd=project, env=env, check=True)

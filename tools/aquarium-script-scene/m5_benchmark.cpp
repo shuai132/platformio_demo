@@ -427,14 +427,20 @@ bool measure(const char* name, uint16_t* (*draw)(int), bool (*exportFrame)(), ui
 }
 
 bool runBenchmark(uint16_t* reference) {
+#if defined(AQUARIUM_QUICKJS_FLOAT32)
+  constexpr const char* quickJsMode = "quickjs-float32";
+#else
+  constexpr const char* quickJsMode = "quickjs";
+#endif
   if (!measure("cpp", drawCpp, nullptr, nullptr) || !startJs() ||
-      !measure("quickjs", drawJs, nullptr, reference)) {
+      !measure(quickJsMode, drawJs, nullptr, reference)) {
     BENCH_MESSAGE("SCENE C++ or QuickJS failed");
     return false;
   }
   JS_FreeValue(js, jsDraw);
   JS_FreeContext(js);
   JS_FreeRuntime(jsRuntime);
+#if !defined(AQUARIUM_QUICKJS_ONLY)
   if (!startLua(false) || !measure("lua-table", drawLua, exportLua, reference)) {
     BENCH_MESSAGE("SCENE Lua table failed");
     return false;
@@ -468,6 +474,7 @@ bool runBenchmark(uint16_t* reference) {
     BENCH_MESSAGE("SCENE RV32 failed");
     return false;
   }
+#endif
   BENCH_MESSAGE("SCENE complete");
   return true;
 }
