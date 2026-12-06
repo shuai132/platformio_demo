@@ -120,3 +120,26 @@ RV32F 的平均绘制耗时由软件浮点的 7.685 秒降到 3.491 秒，缩短
 像素表方案的导出包括 Lua 打包和宿主整帧复制，P95 导出耗时为 163.789 ms。从开始绘制到帧可提交，像素表方案平均 **304.400 ms**，直写方案平均 **255.003 ms**，耗时缩短 **16.2%**。直写的逐像素 Lua/C 调用计入绘制耗时。
 
 在 M5 上将 wasm3、QuickJS、两种 Lua 实现和 RV32IM 的输出各与原生的 24 帧逐像素对照，差异均为 **0 / 777,600**。
+
+## Mac 桌面模拟复测
+
+Apple M2（arm64、16 GiB），Apple Clang 21.0.0 以 `-O3` 构建，SDL2 2.32.70 使用 Metal 渲染器。单线程使用与 M5 相同的 240×135 RGB565 正式鱼缸、同一组 24 帧及同一份 WASM 和 RV32 客户机镜像。普通 240×240 交互模拟器也另行启动验证。[桌面复测命令](../aquarium-script-scene/README.md)
+
+下面的倍数用 M5 平均绘制耗时除以 Mac 平均绘制耗时。Mac 的 SDL 纹理上传、合成和显示提交单独计时，与 M5 的 SPI DMA 走不同的显示路径。倍数描述这两套硬件、工具链和运行时配置下的实测差异。
+
+| 绘制路径 | M5 平均绘制 | Mac 平均绘制 | Mac P95 绘制 | Mac 平均导出 | Mac 相对 M5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 原生 C++ | 14.245 ms | 0.129 ms | 0.154 ms | — | 110.1× |
+| Lua 5.4.8 / 像素表＋打包 | 2739.543 ms | 6.525 ms | 8.060 ms | 0.455 ms | 419.9× |
+| QuickJS 2024-01-13 | 6316.504 ms | 6.545 ms | 7.504 ms | — | 965.2× |
+| Lua 5.4.8 / 直写 RGB565 | 2935.989 ms | 8.214 ms | 9.146 ms | — | 357.4× |
+| wasm3 0.5.0 | 650.225 ms | 9.423 ms | 10.844 ms | — | 69.0× |
+| RV32IM / 软件浮点 | 8126.908 ms | 72.645 ms | 77.199 ms | — | 111.9× |
+
+Mac 上 QuickJS 和 Lua 像素表的绘制均值接近，约 6.54 ms 和 6.52 ms，分别约为本机 C++ 的 51× 和 50×。Lua 像素表从绘制到帧可提交为 6.980 ms，直写为 8.214 ms。不同路径从 M5 到 Mac 的平均绘制提速为 69.0× 至 965.2×。Mac 的五条非原生路径各与原生对照 24 帧，差异均为 **0 / 777,600**。
+
+### MCU 与 Mac 的差异
+
+- **Cache 和内存。** 本机 `sysctl` 报告 Apple M2 性能核的 L1 数据 Cache 为 128 KiB，性能核这一组的 L2 为 16 MiB。单帧 RGB565 占 63.3 KiB，单独看容量可放进这一级 L1 数据 Cache，实际命中还取决于运行时、几何数据和其他工作集。M5 的 ESP32-PICO-V3-02 使用 240 MHz Xtensa LX6 和 2 MiB PSRAM。ESP32 通过 Cache 访问 SPI PSRAM，查找失败会增加访存等待。完整场景的 Lua 堆和 RV32 客户机内存在 PSRAM。 [Apple M2](https://www.apple.com/newsroom/2022/06/apple-unveils-m2-with-breakthrough-performance-and-capabilities/) · [ESP32-PICO 数据手册](https://documentation.espressif.com/esp32-pico_series_datasheet_en.pdf#page=4) · [ESP32 外部内存](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/mem_alloc.html)
+- **浮点与解释器。** ESP32 的硬件 FPU 支持单精度，双精度由软件执行。本机 Apple Clang 把简单的双精度加法编译成 AArch64 的 `fadd d0, d0, d1`。这两份手写脚本的浮点运算经各自的运行时执行，场景还涉及多边形交点、表或数组访问、函数调用和解释器分派。不同路径对这些开销的依赖不同。 [ESP32 性能指南](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/performance/speed.html#improving-overall-speed)
+- **倍数如何读。** 两边都用单线程绘制，Metal 只用于显示阶段。这个实验同时改变了处理器、内存系统、编译器及运行时的内存分配，未采集 Cache 命中率或分支计数。表中的倍数衡量整条 CPU 绘制路径，无法单独量出 Cache、浮点或编译优化各贡献多少。
