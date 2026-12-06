@@ -4,7 +4,11 @@
 #include "dock_frame.h"
 #else
 #include <Arduino.h>
+#ifdef AQUARIUM_ESP32C3
+#include "esp32c3_display.h"
+#else
 #include <TFT_eSPI.h>
+#endif
 #endif
 
 #ifdef AQUARIUM_M5STICK_PLUS2
@@ -19,7 +23,7 @@ uint64_t animationUs;
 
 #ifdef AQUARIUM_M1S_DOCK
 static_assert(aquarium::kWidth == kDockWidth && aquarium::kHeight == kDockHeight, "Panel dimensions must match the renderer");
-#else
+#elif !defined(AQUARIUM_ESP32C3)
 TFT_eSPI display;
 #ifdef AQUARIUM_M5STICK_PLUS2
 constexpr int kDisplayRotation = 1;
@@ -157,6 +161,8 @@ void drawFrame() {
     pixel = static_cast<uint16_t>((pixel << 8) | (pixel >> 8));
   }
   dock_display_write(pixels, aquarium::kWidth, aquarium::kHeight);
+#elif defined(AQUARIUM_ESP32C3)
+  queueEsp32C3Frame(pixels);
 #else
   display.pushImage(0, 0, aquarium::kWidth, aquarium::kHeight, pixels);
 #endif
@@ -212,9 +218,13 @@ void setup() {
   lastShake = millis() - kShakeCooldownMs;
 #endif
 
+#ifdef AQUARIUM_ESP32C3
+  initEsp32C3Display();
+#else
   display.init();
   display.setRotation(kDisplayRotation);
   display.setSwapBytes(true);  // AquariumScene produces host-endian RGB565.
+#endif
   startAnimation(micros());
   Serial.println("Aquarium ready");
 }

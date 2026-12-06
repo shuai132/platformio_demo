@@ -63,7 +63,7 @@ pio run -e M5STICK_PLUS2 -t upload
 
 ## ESP32-C3 NodeMCU + 1.3 英寸 ST7789
 
-使用 4 MB Flash 的 ESP32-C3 NodeMCU 和 240×240 的 SPI ST7789 模块。上电后自动播放动画和定时鱼钩。屏幕 SPI 时钟为 10 MHz，每次整屏传输的理论耗时约 92 毫秒。
+使用 4 MB Flash 的 ESP32-C3 NodeMCU 和 240×240 的 SPI ST7789 模块。上电后自动播放动画和定时鱼钩。SPI2 以 40 MHz 通过 DMA 分段发送整帧，传输期间可以绘制下一帧。每次整屏像素传输的理论耗时约 23 毫秒。
 
 | 屏幕丝印 | NodeMCU |
 | --- | --- |

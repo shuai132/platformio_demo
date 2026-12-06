@@ -17,8 +17,8 @@ PACKAGES:
  - tool-esptoolpy @ 1.40501.0 (4.5.1)
  - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
 
-RAM:   [====      ]  39.5% (used 129448 bytes from 327680 bytes)
-Flash: [===       ]  25.7% (used 337500 bytes from 1310720 bytes)
+RAM:   [=======   ]  74.7% (used 244784 bytes from 327680 bytes)
+Flash: [===       ]  26.5% (used 347256 bytes from 1310720 bytes)
 
 # M1S_DOCK
 
