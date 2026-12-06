@@ -55,6 +55,18 @@ struct Point {
   }
 };
 
+template <int Segments>
+struct Arc {
+  Point samples[Segments + 1];
+
+  Arc(float start, float end) {
+    for (int i = 0; i <= Segments; ++i) {
+      const float angle = start + (end - start) * (float(i) / Segments);
+      samples[i] = {cosf(angle), sinf(angle)};
+    }
+  }
+};
+
 struct Rgb {
   int red;
   int green;
@@ -94,24 +106,7 @@ class Neon {
   }
 
   void line(Point from, Point to, const Ink& ink) {
-    int x = reflectX(xPixel(lroundf(from.x))), y = yPixel(lroundf(from.y));
-    const int endX = reflectX(xPixel(lroundf(to.x))), endY = yPixel(lroundf(to.y));
-    const int dx = abs(endX - x), dy = -abs(endY - y), sx = x < endX ? 1 : -1, sy = y < endY ? 1 : -1;
-    int error = dx + dy;
-    for (;;) {
-      if (unsigned(x) < unsigned(aquarium::kWidth) && unsigned(y) < unsigned(aquarium::kHeight))
-        pixels_[y * aquarium::kWidth + x] = ink.pixel;
-      if (x == endX && y == endY) break;
-      const int twice = 2 * error;
-      if (twice >= dy) {
-        error += dy;
-        x += sx;
-      }
-      if (twice <= dx) {
-        error += dx;
-        y += sy;
-      }
-    }
+    linePixels(pixelPoint(from), pixelPoint(to), ink);
   }
 
   void oval(Point center, int rx, int ry, const Ink& ink) {
@@ -127,44 +122,51 @@ class Neon {
 
   template <size_t N>
   void fill(Point origin, const Point (&points)[N], const Ink& ink) {
-    // Scan at pixel centers so adjacent edges share a single crossing at corners.
-    float top = points[0].y, bottom = top;
-    for (Point p : points) {
-      top = fminf(top, p.y);
-      bottom = fmaxf(bottom, p.y);
+    struct Edge {
+      Point start, delta;
+      int firstRow, endRow;
+    };
+    Edge edges[N];
+    size_t edgeCount = 0;
+    int top = kSceneHeight;
+    int bottom = kWorldTop;
+    for (size_t i = 0; i < N; ++i) {
+      const Point a = origin + points[i], b = origin + points[(i + 1) % N];
+      // Include the lower-y endpoint and exclude the upper-y endpoint.
+      const int aRow = ceilf(a.y), bRow = ceilf(b.y);
+      if (aRow == bRow) continue;
+      const int firstRow = min(aRow, bRow), endRow = max(aRow, bRow);
+      edges[edgeCount++] = {a, {b.x - a.x, b.y - a.y}, firstRow, endRow};
+      top = min(top, firstRow);
+      bottom = max(bottom, endRow);
     }
-    for (int y = ceilf(origin.y + top); y < origin.y + bottom; ++y) {
+    for (int y = top; y < bottom; ++y) {
+      const int firstPixelRow = yPixel(y), endPixelRow = yPixel(y + 1);
+      if (firstPixelRow == endPixelRow || endPixelRow <= 0 || firstPixelRow >= aquarium::kHeight) continue;
       float crossings[N];
       int count = 0;
-      for (size_t i = 0; i < N; ++i) {
-        Point a = origin + points[i], b = origin + points[(i + 1) % N];
-        if ((a.y > y) != (b.y > y)) {
-          crossings[count++] = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
+      for (size_t i = 0; i < edgeCount; ++i) {
+        const Edge& edge = edges[i];
+        if (y >= edge.firstRow && y < edge.endRow) {
+          crossings[count++] = edge.start.x + (y - edge.start.y) * edge.delta.x / edge.delta.y;
         }
       }
       std::sort(crossings, crossings + count);
       for (int i = 1; i < count; i += 2) {
-        int x = ceilf(crossings[i - 1]);
-        for (int row = yPixel(y); row < yPixel(y + 1); ++row) span(xPixel(x), xPixel(ceilf(crossings[i])), row, ink.pixel);
+        const int left = xPixel(ceilf(crossings[i - 1])), right = xPixel(ceilf(crossings[i]));
+        for (int row = firstPixelRow; row < endPixelRow; ++row) span(left, right, row, ink.pixel);
       }
     }
   }
 
   template <size_t N>
   void path(Point origin, const Point (&points)[N], const Ink& ink) {
-    for (size_t i = 1; i < N; ++i) {
-      line(origin + points[i - 1], origin + points[i], ink);
-    }
+    stroke(N - 1, ink, [&](int i) { return origin + points[i]; });
   }
 
   template <typename Sample>
   void curve(int segments, const Ink& ink, Sample sample) {
-    Point previous = sample(0);
-    for (int i = 1; i <= segments; ++i) {
-      const Point next = sample(float(i) / segments);
-      line(previous, next, ink);
-      previous = next;
-    }
+    stroke(segments, ink, [&](int i) { return sample(i == 0 ? 0 : float(i) / segments); });
   }
 
   void arc(Point center, float rx, float ry, float start, float end, const Ink& ink, int segments = 16) {
@@ -174,12 +176,20 @@ class Neon {
     });
   }
 
+  template <int Segments>
+  void arc(Point center, float rx, float ry, const Arc<Segments>& shape, const Ink& ink) {
+    stroke(Segments, ink, [&](int i) {
+      return center + Point{rx * shape.samples[i].x, ry * shape.samples[i].y};
+    });
+  }
+
   void ring(Point center, float rx, float ry, const Ink& ink, int segments = 16) {
     arc(center, rx, ry, 0, 2 * kPi, ink, segments);
   }
 
   void dot(Point center, const Ink& ink) {
-    line(center, center, ink);
+    const PixelPoint point = pixelPoint(center);
+    linePixels(point, point, ink);
   }
 
   void bubbleBody(Point center, float radius, float height) {
@@ -188,9 +198,9 @@ class Neon {
     const int top = max(kWorldTop, ceilf(center.y - height));
     const int bottom = min(kSceneHeight - 1, floorf(center.y + height));
     for (int y = top; y <= bottom; ++y) {
+      const float ny = (y - center.y) / height;
       for (int x = left; x <= right; ++x) {
         const float nx = (x - center.x) / radius;
-        const float ny = (y - center.y) / height;
         const float distance = nx * nx + ny * ny;
         if (distance <= 1) {
           const float nz = sqrtf(1 - distance);
@@ -202,6 +212,44 @@ class Neon {
   }
 
  private:
+  struct PixelPoint {
+    int x, y;
+  };
+
+  PixelPoint pixelPoint(Point point) const {
+    return {reflectX(xPixel(lroundf(point.x))), yPixel(lroundf(point.y))};
+  }
+
+  template <typename Sample>
+  void stroke(int segments, const Ink& ink, Sample sample) {
+    PixelPoint previous = pixelPoint(sample(0));
+    for (int i = 1; i <= segments; ++i) {
+      const PixelPoint next = pixelPoint(sample(i));
+      linePixels(previous, next, ink);
+      previous = next;
+    }
+  }
+
+  void linePixels(PixelPoint from, PixelPoint to, const Ink& ink) {
+    int x = from.x, y = from.y;
+    const int dx = abs(to.x - x), dy = -abs(to.y - y), sx = x < to.x ? 1 : -1, sy = y < to.y ? 1 : -1;
+    int error = dx + dy;
+    for (;;) {
+      if (unsigned(x) < unsigned(aquarium::kWidth) && unsigned(y) < unsigned(aquarium::kHeight))
+        pixels_[y * aquarium::kWidth + x] = ink.pixel;
+      if (x == to.x && y == to.y) break;
+      const int twice = 2 * error;
+      if (twice >= dy) {
+        error += dy;
+        x += sx;
+      }
+      if (twice <= dx) {
+        error += dx;
+        y += sy;
+      }
+    }
+  }
+
   int reflectX(int x) const {
     return mirrored_ ? mirrorAxis_ - x : x;
   }
@@ -233,16 +281,19 @@ class Neon {
 };
 
 void drawWater(Neon& neon, float time) {
+  const Arc<12> outline(0, 2 * kPi);
+  const Arc<6> highlight(0.08f, 0.68f * kPi);
+  const Arc<5> innerHighlight(1.04f * kPi, 1.48f * kPi);
   for (int i = 0; i < 13; ++i) {
     const float drift = fmodf(time * (7 + i % 4) + i * 53, kWorldHeight + 16);
     const Point center{spreadX(23 + float(i * 43 % 237)) + 4 * sinf(time + i), kSceneHeight + 8 - drift};
     const float radius = 2.4f + (i % 5) * 0.98f;
     const float height = radius * (1.0f + 0.11f * sinf(time * 2 + i));
     neon.bubbleBody(center, radius, height);
-    neon.ring(center, radius, height, kCurrent, 12);
-    neon.arc(center, radius, height, 0.08f, 0.68f * kPi, kCyan, 6);
+    neon.arc(center, radius, height, outline, kCurrent);
+    neon.arc(center, radius, height, highlight, kCyan);
     if (radius > 4) {
-      neon.arc(center + Point{-0.7f, -0.6f}, radius * 0.58f, height * 0.61f, 1.04f * kPi, 1.48f * kPi, kWhite, 5);
+      neon.arc(center + Point{-0.7f, -0.6f}, radius * 0.58f, height * 0.61f, innerHighlight, kWhite);
       neon.dot(center + Point{radius * 0.42f, height * 0.45f}, kTeal);
     } else {
       neon.dot(center + Point{-radius * 0.56f, -height * 0.61f}, kCyan);
