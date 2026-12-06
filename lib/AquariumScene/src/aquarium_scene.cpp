@@ -78,7 +78,7 @@ constexpr uint16_t rgb565(Rgb color, int brightness) {
 
 struct Ink {
   uint16_t pixel;
-  constexpr explicit Ink(Rgb color) : pixel(rgb565(color, 255)) {}
+  constexpr explicit Ink(Rgb color, int brightness = 255) : pixel(rgb565(color, brightness)) {}
 };
 
 constexpr Ink kCyan({105, 255, 248});
@@ -408,7 +408,7 @@ SwimStroke sampleSwim(float time, const SwimRhythm& rhythm) {
   return {rhythm.coastSpeed * elapsed + rhythm.boostSpeed * boost, tail};
 }
 
-constexpr SwimRhythm kLongFishRhythm{3.4f, 0.55f, 2.05f, 27, 24, 0.40f};
+constexpr SwimRhythm kAnglerfishRhythm{3.4f, 0.55f, 2.05f, 27, 24, 0.40f};
 constexpr SwimRhythm kClownfishRhythm{1.45f, 0.24f, 0.46f, 17, 36, 0.62f};
 constexpr SwimRhythm kBlueTangRhythm{2.14f, 0.32f, 1.25f, 29, 49, 1.07f};
 constexpr SwimRhythm kFastFishRhythm{1.65f, 0.36f, 0.96f, 105, 115, 0.20f};
@@ -459,30 +459,72 @@ constexpr Ink kDeepTeal({37, 137, 159});
 constexpr Ink kVermilion({239, 108, 51});
 constexpr Ink kDarkEye({21, 29, 55});
 
-FishPose longFishPose(const Viewport& view, float time, float distance) {
+FishPose anglerfishPose(const Viewport& view, float time, float distance) {
   return followFishRoute(view, {130, 117, 31, 0x9123u, true}, time, distance);
 }
 
-void drawFish(Neon& canvas, float time) {
-  const SwimStroke swim = sampleSwim(time, kLongFishRhythm);
-  const FishPose pose = longFishPose(canvas.view(), time, swim.distance);
-  const Point center = pose.center;
-  Neon neon = canvas.mirroredAt(center.x, !pose.right);
-  neon.oval(center, 21, 8, kDeepTeal);
-  neon.arc(center, 20, 7, kPi, 2 * kPi, kCyan);
-  constexpr float tailRoot = -20, tailX = -33, tailHeight = 8;
-  const Point tail[] = {{tailRoot, 0}, {tailX, -tailHeight + swim.tail}, {tailX, tailHeight + swim.tail}, {tailRoot, 0}};
-  constexpr Point fin[] = {{-9, -7}, {-3, -14}, {5, -8}};
-  neon.fill(center, tail, kDeepTeal);
-  neon.fill(center, fin, kCyan);
-  neon.dot(center + Point{12, -1}, kWhite);
+void drawAnglerfish(Neon& canvas, float time) {
+  constexpr Ink skin({50, 57, 133}), cheek({74, 112, 178}), outline({139, 164, 241});
+  constexpr Ink mouth({13, 16, 44}), teeth({255, 236, 180});
+  const SwimStroke swim = sampleSwim(time, kAnglerfishRhythm);
+  const FishPose pose = anglerfishPose(canvas.view(), time, swim.distance);
+  const Point c = pose.center;
+  Neon n = canvas.mirroredAt(c.x, !pose.right);
+
+  const Point tail[] = {{-17, 0}, {-33, -9 + swim.tail}, {-29, swim.tail}, {-33, 9 + swim.tail}, {-17, 2}, {-17, 0}};
+  constexpr Point dorsal[] = {{-16, -6}, {-14, -15}, {-9, -12}, {-6, -20}, {0, -15}, {3, -11}};
+  n.fill(c, tail, cheek);
+  n.path(c, tail, outline);
+  n.fill(c, dorsal, skin);
+  n.path(c, dorsal, outline);
+
+  constexpr Point head[] = {{-22, 0}, {-17, -8}, {-9, -14}, {2, -17}, {12, -16}, {19, -12}, {23, -6}, {24, 2},
+                            {21, 9}, {15, 14}, {6, 16}, {-5, 13}, {-15, 8}, {-20, 4}, {-22, 0}};
+  constexpr Point face[] = {{-15, -5}, {-7, -12}, {3, -15}, {12, -14}, {19, -10}, {22, -5}, {22, 4}, {14, 9},
+                            {4, 9}, {-7, 6}, {-14, 1}};
+  n.fill(c, head, skin);
+  n.fill(c, face, cheek);
+  n.path(c, head, outline);
+
+  constexpr Point grin[] = {{0, 3}, {7, 1}, {15, 0}, {22, 3}, {20, 8}, {15, 12}, {7, 12}, {2, 9}, {0, 3}};
+  n.fill(c, grin, mouth);
+  n.path(c, grin, skin);
+  constexpr Point leftTooth[] = {{4, 2}, {8, 1}, {7, 6}};
+  constexpr Point middleTooth[] = {{10, 1}, {15, 0}, {14, 6}};
+  constexpr Point rightTooth[] = {{17, 1}, {21, 2}, {19, 7}};
+  constexpr Point lowerTooth[] = {{12, 11}, {15, 7}, {17, 10}};
+  n.fill(c, leftTooth, teeth);
+  n.fill(c, middleTooth, teeth);
+  n.fill(c, rightTooth, teeth);
+  n.fill(c, lowerTooth, teeth);
+
+  n.oval(c + Point{10, -8}, 6, 5, skin);
+  n.oval(c + Point{11, -8}, 4, 4, kWhite);
+  n.oval(c + Point{12, -8}, 2, 3, kDarkEye);
+  n.dot(c + Point{11, -9}, kWhite);
+  constexpr Point gill[] = {{-7, -3}, {-10, -1}, {-10, 2}, {-8, 5}};
+  n.path(c, gill, outline);
+  n.dot(c + Point{-14, -3}, kCyan);
+  n.dot(c + Point{-11, -6}, outline);
+
+  const Point lamp{25 + 2 * sinf(time * 4), -22 + 2 * sinf(time * 4 + 0.8f)};
+  n.curve(9, outline, [&](float t) {
+    const float u = 1 - t;
+    return c + Point{6 * u * u + 29 * u * t + lamp.x * t * t, -15 * u * u - 76 * u * t + lamp.y * t * t};
+  });
+  constexpr float breathSeconds = 3.2f;
+  const float glow = 0.5f - 0.5f * cosf(time * (2 * kPi / breathSeconds));
+  const int haloRadius = lroundf(5 + 3 * glow);
+  n.oval(c + lamp, haloRadius, haloRadius, Ink({104, 64, 40}, 40 + int(215 * glow)));
+  n.oval(c + lamp, 4, 4, Ink({255, 223, 99}, 85 + int(170 * glow)));
+  n.oval(c + lamp + Point{-1, -1}, 2, 2, Ink({255, 249, 211}, 100 + int(155 * glow)));
 }
 
 void drawAngelfish(Neon& canvas, float time) {
   const FishPose pose = followFishRoute(canvas.view(), {55, 126, 28, 0x36f1u, true}, time, 21 * time);
   const Point center = pose.center;
   Neon neon = canvas.mirroredAt(center.x, !pose.right);
-  const float flutter = 2.0f * sinf(time * 8);
+  const float flutter = 2 * sinf(time * 8);
   const Point outline[] = {{15, 0},  {8, -6}, {3, -17}, {-5, -11}, {-11, -3}, {-20 + flutter, -7}, {-18 + flutter, 7},
                            {-11, 3}, {-4, 9}, {-1, 15}, {7, 6},    {15, 0}};
   constexpr Point stripe[] = {{4, -11}, {-1, -4}, {-2, 3}, {2, 10}};
@@ -490,6 +532,42 @@ void drawAngelfish(Neon& canvas, float time) {
   neon.path(center, outline, kPurple);
   neon.path(center, stripe, kCyan);
   neon.dot(center + Point{8, -1}, kWhite);
+}
+
+void drawPufferfish(Neon& canvas, float time) {
+  constexpr Ink rim({142, 73, 69}), rust({197, 105, 62}), gold({249, 175, 75});
+  constexpr Ink cream({255, 230, 169}), glint({255, 211, 117}), blush({238, 130, 111});
+  const FishPose pose = followFishRoute(canvas.view(), {220, 121, 21, 0x85a13u, false}, time, 23 * time);
+  const Point c = pose.center;
+  Neon n = canvas.mirroredAt(c.x, !pose.right);
+
+  const float wag = 1.6f * sinf(time * 6);
+  const Point tail[] = {{-10, 0}, {-20, -5 + wag}, {-18, wag}, {-20, 5 + wag}, {-10, 2}, {-10, 0}};
+  n.fill(c, tail, rust);
+  n.path(c, tail, glint);
+  // Short points on the back suggest soft spines without breaking up the face.
+  constexpr Point spines[] = {{-13, -2}, {-15, -7}, {-10, -7}, {-10, -11}, {-5, -10}, {-3, -15}, {0, -11},
+                               {5, -14}, {6, -10}, {11, -10}, {12, -5}, {0, 0}, {-13, -2}};
+  n.fill(c, spines, rust);
+  n.path(c, spines, glint);
+  n.oval(c, 13, 12, rim);
+  n.oval(c + Point{0, -1}, 12, 10, gold);
+  n.oval(c + Point{1, 3}, 10, 7, cream);
+  constexpr Point freckles[] = {{-8, -5}, {-5, -7}, {-3, -4}, {0, -8}};
+  for (Point p : freckles) n.dot(c + p, rust);
+  n.oval(c + Point{-6, 3 + 0.35f * wag}, 3, 2, rust);
+  n.dot(c + Point{-6, 2 + 0.35f * wag}, glint);
+
+  const Point eye = c + Point{4, -3};
+  if (fmodf(time + 0.4f, 4.8f) < 0.12f) {
+    n.line(eye + Point{-2, 0}, eye + Point{2, 0}, kDarkEye);
+  } else {
+    n.oval(eye, 4, 4, kDarkEye);
+    n.dot(eye + Point{1, -1}, kWhite);
+  }
+  n.oval(c + Point{2, 2.8f}, 2, 1, blush);
+  constexpr Point smile[] = {{7, 3}, {8.5f, 4.4f}, {10, 3.3f}};
+  n.path(c, smile, rim);
 }
 
 void drawClownfish(Neon& canvas, float time) {
@@ -564,18 +642,52 @@ void drawSchool(Neon& canvas, float time) {
   }
 }
 
-enum class Jelly { Violet, Spotted, Gold };
+void drawVioletJelly(Neon& n, Point c, float phase) {
+  constexpr Ink shadow({51, 34, 106}), lavender({122, 76, 180}), fringe({94, 69, 159});
+  constexpr Ink shimmer({179, 217, 255}), softSpot({212, 156, 249});
+  const float pulse = sinf(phase);
+  const float width = 16 * (1 + 0.12f * pulse);
+  const float height = 13 * (1 - 0.08f * pulse);
+  for (int strand = -2; strand <= 2; ++strand) {
+    const bool outer = abs(strand) == 2;
+    const float reach = 32 - 4 * abs(strand) + 1.5f * pulse;
+    n.curve(9, outer ? fringe : (strand ? kPurple : shimmer), [=](float t) {
+      return c + Point{strand * width * 0.31f + 5 * t * sinf(phase - 6 * t + strand * 0.8f), reach * t};
+    });
+  }
+
+  constexpr Point dome[] = {{-1, 0}, {-0.95f, -0.36f}, {-0.8f, -0.67f}, {-0.58f, -0.86f}, {-0.3f, -0.97f}, {0, -1},
+                             {0.3f, -0.97f}, {0.58f, -0.86f}, {0.8f, -0.67f}, {0.95f, -0.36f}, {1, 0},
+                             {0.82f, 0.14f}, {0.54f, 0.09f}, {0.26f, 0.18f}, {0, 0.1f}, {-0.26f, 0.18f}, {-0.54f, 0.09f},
+                             {-0.82f, 0.14f}, {-1, 0}};
+  Point bell[sizeof(dome) / sizeof(dome[0])];
+  for (unsigned i = 0; i < sizeof(dome) / sizeof(dome[0]); ++i) bell[i] = {width * dome[i].x, height * dome[i].y};
+  n.fill(c, bell, shadow);
+  n.arc(c + Point{0, -1}, width * 0.85f, height * 0.68f, 1.1f * kPi, 1.86f * kPi, lavender, 9);
+  n.path(c, bell, kPurple);
+  n.arc(c + Point{0, -1}, width * 0.88f, height * 0.86f, 1.12f * kPi, 1.53f * kPi, shimmer, 7);
+
+  constexpr Point largeSpots[] = {{-0.48f, -0.37f}, {-0.07f, -0.64f}, {0.37f, -0.42f}};
+  for (Point spot : largeSpots) {
+    const Point mark = c + Point{width * spot.x, height * spot.y};
+    n.oval(mark, 2, 2, softSpot);
+    n.dot(mark, kWhite);
+  }
+  constexpr Point freckles[] = {{-0.66f, -0.11f}, {-0.27f, -0.18f}, {0.12f, -0.24f}, {0.53f, -0.65f}, {0.67f, -0.18f}};
+  for (Point spot : freckles) n.dot(c + Point{width * spot.x, height * spot.y}, shimmer);
+}
+
+enum class Jelly { Spotted, Gold };
 
 void drawJelly(Neon& n, Point c, Jelly kind, float size, float phase, float squeeze = 0, float wake = 0) {
-  const bool longArms = kind == Jelly::Violet;
-  const Ink& rim = longArms ? kPurple : (kind == Jelly::Gold ? kGold : kCyan);
-  const Ink& base = longArms ? kFinViolet : (kind == Jelly::Gold ? kVermilion : kDeepTeal);
+  const Ink& rim = kind == Jelly::Gold ? kGold : kCyan;
+  const Ink& base = kind == Jelly::Gold ? kVermilion : kDeepTeal;
   const float width = size * (1 + 0.11f * sinf(phase) - 0.24f * squeeze);
   const float height = size * ((kind == Jelly::Gold ? 0.55f : 0.82f) + 0.27f * squeeze);
   for (int i = -1; i <= 1; ++i) {
     n.curve(10, rim, [=](float t) {
       return c + Point{i * width * 0.53f + t * size * 0.28f * sinf(phase - 5 * t + i) - wake * t * t,
-                       size * t * ((longArms ? 1.9f : 1.15f) - 0.23f * abs(i))};
+                       size * t * (1.15f - 0.23f * abs(i))};
     });
   }
   Point bell[17];
@@ -586,12 +698,8 @@ void drawJelly(Neon& n, Point c, Jelly kind, float size, float phase, float sque
   n.oval(c, lroundf(width), max(1, lroundf(size * 0.18f)), base);
   n.fill(c, bell, base);
   n.path(c, bell, rim);
-  if (longArms) {
-    for (int side : {-1, 1}) n.arc(c + Point{side * width * 0.28f, 0}, width * 0.23f, height * 0.87f, kPi, 2 * kPi, rim, 8);
-  } else {
-    constexpr Point spots[] = {{-0.55f, -0.36f}, {-0.22f, -0.70f}, {0.21f, -0.55f}, {0.58f, -0.32f}, {0, -0.21f}};
-    for (auto spot : spots) n.oval(c + Point{width * spot.x, height * spot.y}, size >= 8 ? 1 : 0, 1, kWhite);
-  }
+  constexpr Point spots[] = {{-0.55f, -0.36f}, {-0.22f, -0.70f}, {0.21f, -0.55f}, {0.58f, -0.32f}, {0, -0.21f}};
+  for (auto spot : spots) n.oval(c + Point{width * spot.x, height * spot.y}, size >= 8 ? 1 : 0, 1, kWhite);
 }
 
 constexpr Ink kFaceLine({65, 39, 53});
@@ -758,7 +866,38 @@ DepthPass selectDepthPass(float time) {
           motion};
 }
 
-void drawApproachingFish(Neon& neon, const DepthPass& pass) {
+void drawSharkJaw(Neon& n, Point center, const DepthCamera& camera, float phase) {
+  constexpr Ink tooth({252, 247, 225});
+  // Place the jaw on the underside of the head, leaving a clear snout in front.
+  constexpr DepthVertex upper[] = {{8.5f, 1.1f, 7.3f}, {12.8f, 1.0f, 6.9f}, {16.2f, 1.15f, 5.3f}, {19.9f, 1.5f, 0}};
+  constexpr DepthVertex lower[] = {{8.7f, 2.1f, 7}, {12.5f, 4.4f, 5.7f}, {15.7f, 4.9f, 4.2f}, {18.6f, 4.1f, 0}};
+  const float open = 0.92f + 0.08f * sinf(phase * 5);
+  const int nearSide = camera.cosine < 0 ? -1 : 1;
+  // Paint the far half first as the head turns toward the viewer.
+  for (int side : {-nearSide, nearSide}) {
+    if (side * camera.cosine + 0.72f * camera.sine <= 0) continue;
+    Point top[4], bottom[4], mouth[8];
+    for (int i = 0; i < 4; ++i) {
+      top[i] = camera.project({upper[i].x, upper[i].y, side * upper[i].z}).point;
+      bottom[i] = camera.project({lower[i].x, upper[i].y + open * (lower[i].y - upper[i].y), side * lower[i].z}).point;
+      mouth[i] = top[i];
+      mouth[7 - i] = bottom[i];
+    }
+    n.fill(center, mouth, kDarkEye);
+    for (int i = 0; i < 3; ++i) {
+      const Point middle = interpolate(top[i], top[i + 1], 0.50f);
+      const Point gap = interpolate(bottom[i], bottom[i + 1], 0.50f);
+      const Point fang[] = {interpolate(top[i], top[i + 1], 0.12f), interpolate(top[i], top[i + 1], 0.83f),
+                            interpolate(middle, gap, 0.65f)};
+      n.fill(center, fang, tooth);
+    }
+    const Point lowerTip = interpolate(interpolate(bottom[1], bottom[2], 0.55f), interpolate(top[1], top[2], 0.55f), 0.40f);
+    const Point lowerFang[] = {interpolate(bottom[1], bottom[2], 0.27f), interpolate(bottom[1], bottom[2], 0.77f), lowerTip};
+    n.fill(center, lowerFang, tooth);
+  }
+}
+
+void drawApproachingShark(Neon& neon, const DepthPass& pass) {
   const float phase = pass.phase;
   const bool sweep = pass.motion == DepthMotion::Sweep;
   const bool dive = pass.motion == DepthMotion::Dive;
@@ -785,9 +924,9 @@ void drawApproachingFish(Neon& neon, const DepthPass& pass) {
                      (dive ? 0.27f * gesture(phase, 2.9f, 3.4f, 4.2f, 5.15f) : -0.12f * depart);
   const DepthCamera camera{scale, sinf(yaw), cosf(yaw), sinf(tilt), cosf(tilt)};
 
-  constexpr Ink bands[] = {Ink({40, 139, 175}), Ink({71, 200, 214}), Ink({44, 157, 176}), Ink({29, 99, 147}),
-                           Ink({25, 68, 110}), Ink({25, 94, 136}), Ink({57, 168, 190}), Ink({85, 212, 223})};
-  constexpr Ink fin({40, 108, 148}), belly({95, 181, 199});
+  constexpr Ink back({69, 101, 143}), flank({96, 151, 184}), belly({182, 219, 224}), throat({214, 237, 231});
+  constexpr Ink bands[] = {back, flank, belly, throat, throat, belly, flank, back};
+  constexpr Ink fin({62, 111, 147}), finLight({107, 164, 194}), gills({49, 85, 119});
   struct Face {
     Point polygon[4];
     float depth;
@@ -799,8 +938,7 @@ void drawApproachingFish(Neon& neon, const DepthPass& pass) {
     faces[count++] = {{a.point, b.point, c.point, d.point}, 0.25f * (a.depth + b.depth + c.depth + d.depth), &ink};
   };
 
-  // Cross-sections taper from the nose through the body to the tail root.
-  constexpr DepthVertex sections[] = {{22, 0, 0}, {11, 7, 6}, {-5, 10, 8}, {-19, 2, 2}, {-21, 0, 0}};
+  constexpr DepthVertex sections[] = {{23, 0, 0}, {14, 7, 7.3f}, {2, 8.5f, 8.2f}, {-13, 4, 4}, {-23, 1.5f, 1.5f}};
   constexpr Point ring[] = {{-1, 0}, {-0.71f, 0.71f}, {0, 1}, {0.71f, 0.71f},
                             {1, 0}, {0.71f, -0.71f}, {0, -1}, {-0.71f, -0.71f}};
   ProjectedVertex body[5][8];
@@ -818,13 +956,13 @@ void drawApproachingFish(Neon& neon, const DepthPass& pass) {
   }
 
   const float wag = 5 * sinf(phase * 11);
-  addFace(camera.project({-19, 0, 0}), camera.project({-32, -9, wag}), camera.project({-28, 0, wag * 0.75f}),
-          camera.project({-32, 9, wag}), fin);
-  const auto dorsalTip = camera.project({-7, -16, 0});
-  addFace(camera.project({1, -8, 0}), dorsalTip, dorsalTip, camera.project({-15, -5, 0}), fin);
+  addFace(camera.project({-22, 0, 0}), camera.project({-35, -15, wag}), camera.project({-29, -1, wag * 0.75f}),
+          camera.project({-33, 11, wag}), fin);
+  addFace(camera.project({8, -6, 0}), camera.project({-6, -21, 0}), camera.project({-7, -11, 0}),
+          camera.project({-12, -5, 0}), finLight);
   for (int side : {-1, 1}) {
-    const auto finTip = camera.project({-8, 6, side * (11 + sinf(phase * 8))});
-    addFace(camera.project({6, 2, side * 6.0f}), finTip, finTip, camera.project({0, 5, side * 6.0f}), belly);
+    const auto finTip = camera.project({-15, 7 + sinf(phase * 8), side * 17.0f});
+    addFace(camera.project({7, 3, side * 6.0f}), finTip, finTip, camera.project({-4, 5, side * 5.0f}), fin);
   }
 
   std::sort(faces, faces + count, [](const Face& a, const Face& b) { return a.depth < b.depth; });
@@ -832,15 +970,22 @@ void drawApproachingFish(Neon& neon, const DepthPass& pass) {
     neon.fill(center, faces[i].polygon, *faces[i].ink);
   }
 
-  const int eyeRadius = lroundf(camera.scale * 1.35f);
+  drawSharkJaw(neon, center, camera, phase);
+  const int eyeRadius = max(1, lroundf(camera.scale * 1.6f));
   for (int side : {-1, 1}) {
     if (side * camera.cosine + 0.58f * camera.sine <= 0) continue;
-    const Point eye = center + camera.project({14, -2.2f, side * 5.2f}).point;
-    neon.oval(eye, eyeRadius, eyeRadius, kWhite);
-    neon.oval(eye, eyeRadius / 2, eyeRadius / 2, kDarkEye);
-  }
-  if (camera.sine > 0.6f) {
-    neon.line(center + camera.project({20, 1.5f, -2}).point, center + camera.project({20, 1.5f, 2}).point, kDarkEye);
+    const Point eye = center + camera.project({15, -2, side * 5.2f}).point;
+    neon.oval(eye, eyeRadius, eyeRadius, kDarkEye);
+    neon.dot(eye + Point{0, -0.15f * eyeRadius}, kWhite);
+    neon.line(center + camera.project({12.4f, -4.5f, side * 5.6f}).point,
+              center + camera.project({17.5f, -2.7f, side * 4.4f}).point, kDarkEye);
+    if (side * camera.cosine > 0.35f) {
+      for (int slit = 0; slit < 3; ++slit) {
+        const float x = 4.0f - slit * 2.5f;
+        neon.line(center + camera.project({x, -1, side * 8.0f}).point,
+                  center + camera.project({x - 1, 3, side * 7.5f}).point, gills);
+      }
+    }
   }
 }
 // Sample a short seeded route directly from animation time. A skipped frame cannot
@@ -1018,7 +1163,7 @@ Encounter encounter(const Viewport& view, float time) {
   const float notice = gesture(b, 0.65f, 1.15f, 6.5f, 7.1f);
   const float reach = gesture(b, 1.3f, 2.2f, 2.7f, 3.55f);
   const float follow = gesture(b, 2.3f, 4.5f, 6.3f, 7.3f);
-  const Point fish = longFishPose(view, time, sampleSwim(time, kLongFishRhythm).distance).center;
+  const Point fish = anglerfishPose(view, time, sampleSwim(time, kAnglerfishRhythm).distance).center;
   const Point pEyes = patrick.body + Point{91, -11 + 185};
   const Point sEyes = sponge.body + Point{154, -13 + 184};
   const Point anchor = actorMotion(fminf(t, 25.2f), start + (patrickFirst ? next : 0), sd, !patrickFirst && miss, choice ^ 0x7215u, false).body;
@@ -1275,6 +1420,95 @@ Point drawSpongeBob(Neon& n, float time, const Encounter& scene) {
   return net;
 }
 
+void drawGary(Neon& canvas, float time) {
+  constexpr Ink shell({230, 110, 153}), shellLight({255, 163, 186}), spiral({132, 55, 126});
+  const float crawl = time * 0.42f;
+  const Point c{canvas.view().spreadX(45) + 7 * sinf(crawl), 233};
+  Neon n = canvas.mirroredAt(c.x, cosf(crawl) < 0);
+  n.oval(c, 15, 4, kDeepTeal);
+  n.oval(c + Point{0, 1}, 14, 2, kTeal);
+  n.oval(c + Point{-4, -8}, 9, 9, spiral);
+  n.oval(c + Point{-4, -9}, 8, 8, shell);
+  n.arc(c + Point{-4, -9}, 7, 7, kPi, 1.6f * kPi, shellLight, 7);
+  constexpr Point coil[] = {{-8, -12}, {-5, -14}, {-1, -12}, {0, -9}, {-2, -6}, {-5, -6}, {-7, -8}, {-6, -10}, {-4, -10}};
+  n.path(c, coil, spiral);
+  n.oval(c + Point{9, -3}, 5, 4, kTeal);
+  for (int side : {-1, 1}) {
+    const Point eye{11 + side * 4.0f, -14 + side * sinf(time * 2)};
+    n.line(c + Point{9 + side * 2.0f, -3}, c + eye, kGreen);
+    n.oval(c + eye, 3, 3, kGreen);
+    n.oval(c + eye + Point{1, 0}, 1, 2, kFaceLine);
+    n.dot(c + eye + Point{0, -1}, kWhite);
+  }
+}
+
+void drawMrKrabs(Neon& n, float time) {
+  constexpr Ink red({210, 55, 79}), clawLight({255, 115, 110}), shirt({89, 172, 223}), belt({60, 47, 123});
+  const Point feet{n.view().spreadX(222) + 4 * sinf(time * 0.85f), 237};
+  const float bob = 0.8f * sinf(time * 3.5f);
+  const Point c = feet + Point{0, -10 + bob};
+  for (int side : {-1, 1}) {
+    const Point foot = feet + Point{side * 7.0f, 0};
+    n.line(c + Point{side * 5.0f, 4}, foot, red);
+    n.oval(foot, 3, 2, clawLight);
+
+    const Point claw = c + Point{side * 15.0f, -7 + 2 * sinf(time * 2.8f + side)};
+    n.line(c + Point{side * 7.0f, -2}, claw, red);
+    const Point pincer[] = {{-4.0f * side, 2}, {-5.0f * side, -1}, {-3.0f * side, -6}, {0, -7},
+                            {2.0f * side, -3}, {5.0f * side, -5}, {6.0f * side, -1}, {3.0f * side, 3},
+                            {0, 4}, {-4.0f * side, 2}};
+    n.fill(claw, pincer, red);
+    n.path(claw, pincer, clawLight);
+  }
+  n.oval(c + Point{0, 2}, 10, 5, belt);
+  n.oval(c + Point{0, -1}, 10, 5, shirt);
+  n.oval(c + Point{0, -6}, 8, 6, red);
+  n.arc(c + Point{1, -5}, 4, 2, 0, kPi, clawLight, 6);
+  for (int side : {-1, 1}) {
+    const Point eye = c + Point{side * 3.5f, -16 + side * 0.55f};
+    n.line(c + Point{side * 3.0f, -7}, eye, red);
+    n.oval(eye, 2, 5, kWhite);
+    n.oval(eye + Point{0, 1}, 1, 2, kMidnight);
+  }
+  n.dot(c + Point{0, 1}, kGold);
+}
+
+void drawSquidward(Neon& n, float time) {
+  constexpr Ink skin({115, 199, 179}), skinShade({67, 138, 139}), polo({179, 116, 71}), collar({227, 162, 96});
+  const float sway = 2 * sinf(time * 1.2f);
+  const Point feet{n.view().spreadX(264), 237};
+  const Point c = feet + Point{sway, -13};
+  for (int i = 0; i < 4; ++i) {
+    const float x = (i - 1.5f) * 4.2f;
+    const Point toe = feet + Point{x + 1.4f * sinf(time * 2.1f + i), -float(i % 2)};
+    const Point ankle = c + Point{x * 0.65f, 8};
+    n.line(c + Point{x * 0.48f, 2}, ankle, skinShade);
+    n.line(ankle, toe, skin);
+    n.oval(toe, 2, 1, skin);
+  }
+  for (int side : {-1, 1}) {
+    const Point hand = c + Point{side * 9.0f, 6 + side * sway};
+    n.line(c + Point{side * 4.0f, -2}, hand, skinShade);
+    n.oval(hand, 2, 1, skin);
+  }
+  constexpr Point shirt[] = {{-5, -4}, {5, -4}, {7, 4}, {-7, 4}};
+  n.fill(c, shirt, polo);
+  n.line(c + Point{-4, -3}, c + Point{4, -3}, collar);
+  n.oval(c + Point{0, -13}, 8, 9, skinShade);
+  n.oval(c + Point{0, -15}, 8, 8, skin);
+  for (int side : {-1, 1}) {
+    const Point eye = c + Point{side * 3.0f, -12};
+    n.oval(eye, 3, 4, kLemon);
+    n.oval(eye + Point{0, 1}, 1, 2, kRose);
+    n.line(eye + Point{-2, -2}, eye + Point{2, -2}, skinShade);
+  }
+  n.arc(c + Point{1, -5}, 3, 2, kPi, 2 * kPi, skinShade, 6);
+  n.oval(c + Point{1, -8}, 3, 5, skinShade);
+  n.oval(c + Point{1, -9}, 2, 4, skin);
+  n.dot(c + Point{-3, -19}, skinShade);
+  n.dot(c + Point{2, -20}, skinShade);
+}
+
 }  // namespace
 
 aquarium::Events aquarium::scheduledEvents(float seconds) {
@@ -1296,14 +1530,15 @@ void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events, V
   drawSurfaceSwimmers(neon, time);
   const DepthPass approach = selectDepthPass(time);
   const bool showApproach = approach.active && approach.phase >= 0 && approach.phase < 8.5f;
-  if (showApproach && approach.phase < 3.15f) drawApproachingFish(neon, approach);
+  if (showApproach && approach.phase < 3.15f) drawApproachingShark(neon, approach);
+  drawPufferfish(neon, time);
   drawKelp(neon, time);
   drawAngelfish(neon, time);
   drawClownfish(neon, time);
   drawReefFish(neon, time);
   drawFastFish(neon, time);
-  drawFish(neon, time);
-  drawJelly(neon, {view.spreadX(183) + 13 * sinf(time * 0.55f), view.spreadY(104) + 7 * sinf(time * 1.4f)}, Jelly::Violet, 15, time * 3);
+  drawAnglerfish(neon, time);
+  drawVioletJelly(neon, {view.spreadX(183) + 13 * sinf(time * 0.55f), view.spreadY(104) + 7 * sinf(time * 1.4f)}, time * 3);
   drawJelly(neon, {swimX(view, time, 23, 6), view.spreadY(92) + 12 * sinf(time * 0.72f)}, Jelly::Gold, 8, time * 2);
 
   auto scene = encounter(view, time);
@@ -1314,6 +1549,9 @@ void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events, V
   }
   const Point patrickNet = drawPatrick(neon, time, scene);
   const Point spongeNet = drawSpongeBob(neon, time, scene);
+  drawGary(neon, time);
+  drawMrKrabs(neon, time);
+  drawSquidward(neon, time);
   drawHook(neon, hook, true);
   const float caught = scene.patrick.held + scene.sponge.held;
   const Point swimming = scene.swimming;
@@ -1327,7 +1565,7 @@ void aquarium::renderFrame(uint16_t* pixels, float time, const Events& events, V
     neon.arc(scene.bubble, scene.radius, scene.radius, 1.12f * kPi, 1.48f * kPi, kWhite, 6);
   }
   // By the time the fish switches layers it has cleared the kelp tips.
-  if (showApproach && approach.phase >= 3.15f) drawApproachingFish(neon, approach);
+  if (showApproach && approach.phase >= 3.15f) drawApproachingShark(neon, approach);
 }
 
 void aquarium::drawFps(uint16_t* pixels, unsigned fps) {
