@@ -15,12 +15,15 @@ constexpr double stepSeconds = 1.0 / 60;
 int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
   static std::array<uint16_t, width * height> pixels;
   aquarium::Events manual;
+  aquarium::View view = aquarium::View::Close;
   bool paused = false, redraw = true;
   double seconds = 0;
   const Uint64 clockRate = SDL_GetPerformanceFrequency();
-  Uint64 last = SDL_GetPerformanceCounter();
+  const Uint64 started = SDL_GetPerformanceCounter();
+  Uint64 last = started;
   Uint64 fpsStarted = last;
   unsigned presented = 0;
+  double fps = 0;
   for (;;) {
     const Uint64 now = SDL_GetPerformanceCounter();
     if (!paused) seconds += double(now - last) / clockRate;
@@ -57,6 +60,10 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
           manual = {};
           seconds = 0;
           break;
+        case SDLK_z:
+          if (event.key.repeat) continue;
+          view = view == aquarium::View::Close ? aquarium::View::Wide : aquarium::View::Close;
+          break;
         default:
           continue;
       }
@@ -70,7 +77,10 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
     const float sceneTime = static_cast<float>(seconds);
     auto events = aquarium::scheduledEvents(sceneTime);
     if (manual.hookStart >= 0 && manual.hookStart <= sceneTime && manual.hookStart > events.hookStart - 11) events = manual;
-    aquarium::renderFrame(pixels.data(), sceneTime, events);
+    aquarium::renderFrame(pixels.data(), sceneTime, events, view);
+    if (!paused && now - started < aquarium::kFpsDisplaySeconds * clockRate) {
+      aquarium::drawFps(pixels.data(), static_cast<unsigned>(fps + 0.5));
+    }
     if (SDL_UpdateTexture(texture, nullptr, pixels.data(), width * sizeof(uint16_t)) || SDL_RenderClear(renderer) ||
         SDL_RenderCopy(renderer, texture, nullptr, nullptr))
       return 1;
@@ -85,8 +95,8 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
       if (paused) {
         std::snprintf(title, sizeof(title), "Aquarium | %.2f s | Paused  [Left / Right: step]", seconds);
       } else {
-        std::snprintf(title, sizeof(title), "Aquarium | %.2f s | %.1f FPS  [Space: pause | H: hook]",
-                      seconds, double(presented) * clockRate / elapsed);
+        fps = double(presented) * clockRate / elapsed;
+        std::snprintf(title, sizeof(title), "Aquarium | %.2f s  [Space: pause | H: hook | Z: view]", seconds);
       }
       SDL_SetWindowTitle(window, title);
       fpsStarted = sample;

@@ -30,7 +30,7 @@ cmake --build .pio/aquarium-sim --config Release
 .pio/aquarium-sim/aquarium-sim
 ```
 
-Windows 使用 Visual Studio 的多配置构建时，从对应构建目录的 `Release/` 子目录运行 `aquarium-sim.exe`。播放时标题栏会显示实际 FPS，模拟器优先使用显示器垂直同步。空格切换暂停，左右方向键每次步进 1/60 秒，H 触发鱼钩，R 回到开头，Esc 关闭。
+Windows 使用 Visual Studio 的多配置构建时，从对应构建目录的 `Release/` 子目录运行 `aquarium-sim.exe`。模拟器优先使用显示器垂直同步，启动后的前 10 秒在画面右上角显示 FPS。Z 切换近景和全景，空格切换暂停，左右方向键每次步进 1/60 秒，H 触发鱼钩，R 回到开头，Esc 关闭。
 
 动画库接收调用方提供的、紧密排列的本机字节序 RGB565 缓冲区，以及从零开始的秒数。同一尺寸和时间会得到相同画面。默认画布为 280×240。移植时给整个目标统一定义 `AQUARIUM_FRAME_WIDTH` 和 `AQUARIUM_FRAME_HEIGHT`，渲染器会按宽高比扩展可见的水域。240×135 的像素缓冲区占 64,800 字节，240×240 占 115,200 字节。渲染直接写入目标缓冲区，适配层负责计时、发送像素和面板所需的字节序。
 
@@ -54,7 +54,7 @@ void draw(float seconds) {
 
 ## M5StickC Plus2
 
-使用内置 240×135 屏幕，SPI 时钟为 80 MHz。DMA 发送上一帧时可以绘制下一帧。按正面的 A 键或短促地晃一下设备，可以立即触发鱼钩。
+使用内置 240×135 屏幕，SPI 时钟为 80 MHz。DMA 发送上一帧时可以绘制下一帧。默认使用放大约 25% 的近景，开机后的前 10 秒在右上角显示 FPS。按侧面 B 键切换近景和全景。按正面的 A 键或短促地晃一下设备，可以立即触发鱼钩。
 
 ```sh
 pio run -e M5STICK_PLUS2

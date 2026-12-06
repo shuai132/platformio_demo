@@ -22,11 +22,15 @@ struct Events {
   }
 };
 
+enum class View { Wide, Close };
+constexpr unsigned kFpsDisplaySeconds = 10;
+
 // Built-in demo schedule. Pass your own Events to control the hook externally.
 Events scheduledEvents(float seconds);
-void renderFrame(uint16_t* pixels, float seconds, const Events& events);
+void renderFrame(uint16_t* pixels, float seconds, const Events& events, View view = View::Wide);
 
 // Overwrites kWidth*kHeight contiguous, host-endian RGB565 pixels.
 // seconds is elapsed animation time (finite and nonnegative).
 void renderFrame(uint16_t* pixels, float seconds);
+void drawFps(uint16_t* pixels, unsigned fps);
 }  // namespace aquarium

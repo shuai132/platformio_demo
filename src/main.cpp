@@ -38,7 +38,9 @@ static_assert(aquarium::kWidth == TFT_WIDTH && aquarium::kHeight == TFT_HEIGHT, 
 #ifdef AQUARIUM_M5STICK_PLUS2
 constexpr int kPowerHoldPin = 4;
 constexpr int kHookButtonPin = 37;
+constexpr int kViewButtonPin = 39;
 constexpr uint32_t kButtonDebounceMs = 25;
+constexpr uint32_t kFpsDisplayUs = aquarium::kFpsDisplaySeconds * 1000000u;
 constexpr uint32_t kShakeCooldownMs = 700;
 constexpr uint32_t kMotionSampleIntervalMs = 10;
 constexpr int kImuSdaPin = 21;
@@ -52,9 +54,25 @@ constexpr uint8_t kImuAccelX = 0x3B;
 aquarium::Events manualEvents;
 uint16_t* dmaPixels;
 bool dmaFrameQueued;
-bool rawButtonPressed;
-bool buttonPressed;
-uint32_t buttonChangedAt;
+aquarium::View viewMode = aquarium::View::Close;
+uint32_t fpsSampleStart;
+unsigned fpsFrames, fps;
+struct Button {
+  bool rawPressed, pressed;
+  uint32_t changedAt;
+
+  bool update(int pin, uint32_t now) {
+    const bool sample = digitalRead(pin) == LOW;
+    if (sample != rawPressed) {
+      rawPressed = sample;
+      changedAt = now;
+    }
+    if (sample == pressed || now - changedAt < kButtonDebounceMs) return false;
+    pressed = sample;
+    return true;
+  }
+};
+Button hookButton, viewButton;
 bool imuReady;
 bool gravityReady;
 bool shakeArmed = true;
@@ -90,19 +108,6 @@ bool startImu() {
   }
   delay(10);
   return writeImu(kImuAccelConfig, 0x00);  // ±2 g, 16384 counts per g
-}
-
-bool buttonJustPressed(uint32_t now) {
-  const bool pressed = digitalRead(kHookButtonPin) == LOW;
-  if (pressed != rawButtonPressed) {
-    rawButtonPressed = pressed;
-    buttonChangedAt = now;
-  }
-  if (pressed == buttonPressed || now - buttonChangedAt < kButtonDebounceMs) {
-    return false;
-  }
-  buttonPressed = pressed;
-  return pressed;
 }
 
 float readAccelAxis() {
@@ -153,7 +158,8 @@ void drawFrame() {
   const float seconds = animationSeconds(animationUs);
 #ifdef AQUARIUM_M5STICK_PLUS2
   const aquarium::Events scheduled = aquarium::scheduledEvents(seconds);
-  aquarium::renderFrame(pixels, seconds, manualEvents.hookStart > scheduled.hookStart ? manualEvents : scheduled);
+  aquarium::renderFrame(pixels, seconds, manualEvents.hookStart > scheduled.hookStart ? manualEvents : scheduled, viewMode);
+  if (animationUs < kFpsDisplayUs) aquarium::drawFps(pixels, fps);
 #else
   aquarium::renderFrame(pixels, seconds);
 #endif
@@ -183,6 +189,9 @@ void drawFrame() {
 
 void startAnimation(uint32_t now) {
   lastFrame = now;
+#ifdef AQUARIUM_M5STICK_PLUS2
+  fpsSampleStart = now;
+#endif
   drawFrame();
 }
 
@@ -191,10 +200,22 @@ void updateAnimation(uint32_t now) {
   lastFrame = now;
 #ifdef AQUARIUM_M5STICK_PLUS2
   const uint32_t nowMs = millis();
-  const bool pressed = buttonJustPressed(nowMs);
+  const bool pressed = hookButton.update(kHookButtonPin, nowMs) && hookButton.pressed;
+  if (viewButton.update(kViewButtonPin, nowMs) && viewButton.pressed) {
+    viewMode = viewMode == aquarium::View::Close ? aquarium::View::Wide : aquarium::View::Close;
+  }
   const bool shook = shakeDetected(nowMs);
   if (pressed || shook) {
     manualEvents.triggerHook(animationSeconds(animationUs));
+  }
+  if (animationUs < kFpsDisplayUs) {
+    const uint32_t fpsElapsed = now - fpsSampleStart;
+    if (fpsElapsed >= 1000000) {
+      fps = (fpsFrames * 1000000u + fpsElapsed / 2) / fpsElapsed;
+      fpsFrames = 0;
+      fpsSampleStart = now;
+    }
+    ++fpsFrames;
   }
 #endif
 
@@ -223,6 +244,7 @@ void setup() {
   pinMode(kPowerHoldPin, OUTPUT);
   digitalWrite(kPowerHoldPin, HIGH);
   pinMode(kHookButtonPin, INPUT);
+  pinMode(kViewButtonPin, INPUT);
 #endif
   Serial.begin(115200);
 #ifdef AQUARIUM_M5STICK_PLUS2
