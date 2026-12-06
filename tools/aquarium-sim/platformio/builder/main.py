@@ -1,6 +1,5 @@
 from pathlib import Path
 import subprocess
-import sys
 
 from SCons.Script import Default, DefaultEnvironment
 
@@ -9,7 +8,7 @@ project_dir = Path(env.subst("$PROJECT_DIR"))
 build_dir = Path(env.subst("$BUILD_DIR")) / "cmake"
 
 
-def build_simulator(target, source, env):
+def build(cmake_target):
     try:
         configure = subprocess.call([
             "cmake", "-S", str(project_dir / "tools/aquarium-sim"),
@@ -17,20 +16,18 @@ def build_simulator(target, source, env):
         ])
         if configure:
             return configure
-        return subprocess.call(["cmake", "--build", str(build_dir), "--config", "Release"])
+        return subprocess.call(["cmake", "--build", str(build_dir), "--config", "Release", "--target", cmake_target])
     except FileNotFoundError:
         print("CMake is required to build the aquarium simulator.")
         return 1
 
 
+def build_simulator(target, source, env):
+    return build("aquarium-sim")
+
+
 def run_simulator(target, source, env):
-    name = "aquarium-sim.exe" if sys.platform == "win32" else "aquarium-sim"
-    for directory in (build_dir / "Release", build_dir):
-        executable = directory / name
-        if executable.is_file():
-            return subprocess.call([str(executable)])
-    print("The aquarium simulator executable was not found.")
-    return 1
+    return build("run-aquarium-sim")
 
 
 simulator = env.AddCustomTarget(
@@ -43,7 +40,7 @@ simulator = env.AddCustomTarget(
 Default(env.Alias("buildprog", simulator))
 run = env.AddCustomTarget(
     name="exec",
-    dependencies=simulator,
+    dependencies=None,
     actions=run_simulator,
     title="Run Simulator",
     description="Build and launch the host SDL2 aquarium simulator",

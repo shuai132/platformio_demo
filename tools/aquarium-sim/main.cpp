@@ -11,6 +11,7 @@
 namespace {
 constexpr int width = aquarium::kWidth, height = aquarium::kHeight;
 constexpr double stepSeconds = 1.0 / 60;
+constexpr char title[] = "Aquarium";
 
 int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
   static std::array<uint16_t, width * height> pixels;
@@ -42,7 +43,6 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
           paused = !paused;
           fpsStarted = now;
           presented = 0;
-          if (!paused) SDL_SetWindowTitle(window, "Aquarium | Playing");
           break;
         case SDLK_LEFT:
           paused = true;
@@ -76,7 +76,7 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
 
     const float sceneTime = static_cast<float>(seconds);
     auto events = aquarium::scheduledEvents(sceneTime);
-    if (manual.hookStart >= 0 && manual.hookStart <= sceneTime && manual.hookStart > events.hookStart - 11) events = manual;
+    if (manual.hookStart <= sceneTime && manual.hookStart > events.hookStart) events = manual;
     aquarium::renderFrame(pixels.data(), sceneTime, events, view);
     if (!paused && now - started < aquarium::kFpsDisplaySeconds * clockRate) {
       aquarium::drawFps(pixels.data(), static_cast<unsigned>(fps + 0.5));
@@ -91,14 +91,14 @@ int simulate(SDL_Window* window, SDL_Renderer* renderer, SDL_Texture* texture) {
     const Uint64 sample = SDL_GetPerformanceCounter();
     const Uint64 elapsed = sample - fpsStarted;
     if (paused || elapsed >= clockRate) {
-      char title[120];
+      char status[128];
       if (paused) {
-        std::snprintf(title, sizeof(title), "Aquarium | %.2f s | Paused  [Left / Right: step]", seconds);
+        std::snprintf(status, sizeof(status), "%s | %.2f s | Paused  [Left / Right: step]", title, seconds);
       } else {
         fps = double(presented) * clockRate / elapsed;
-        std::snprintf(title, sizeof(title), "Aquarium | %.2f s  [Space: pause | H: hook | Z: view]", seconds);
+        std::snprintf(status, sizeof(status), "%s | %.2f s  [Space: pause | H: hook | Z: view]", title, seconds);
       }
-      SDL_SetWindowTitle(window, title);
+      SDL_SetWindowTitle(window, status);
       fpsStarted = sample;
       presented = 0;
     }
@@ -113,7 +113,7 @@ int main() {
     return 1;
   }
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
-  SDL_Window* window = SDL_CreateWindow("Aquarium", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width * 3, height * 3,
+  SDL_Window* window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width * 3, height * 3,
                                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
   SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
   if (window && !renderer) renderer = SDL_CreateRenderer(window, -1, 0);
