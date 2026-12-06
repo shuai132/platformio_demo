@@ -42,3 +42,16 @@ PACKAGES:
 
 RAM (data + bss): 180444 bytes
 Flash (D0FW partition): 249860 bytes from 2097152 bytes
+
+# M5STICK_PLUS2_SCRIPT_SCENE
+
+PLATFORM: Espressif 32 (6.11.0) > ESP32 Pico Kit
+PACKAGES:
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b
+ - tool-esptoolpy @ 1.40501.0 (4.5.1)
+ - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
+ - toolchain-riscv32-esp @ 8.4.0+2021r2-patch5
+ - Zig @ 0.16.0
+
+RAM:   [===       ]  26.7% (used 87548 bytes from 327680 bytes)
+Flash: [====      ]  43.8% (used 889553 bytes from 2031616 bytes)
