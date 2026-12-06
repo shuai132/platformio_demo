@@ -19,7 +19,7 @@ PACKAGES:
  - Zig @ 0.16.0
 
 RAM:   [===       ]  26.8% (used 87684 bytes from 327680 bytes)
-Flash: [===       ]  28.7% (used 582637 bytes from 2031616 bytes)
+Flash: [===       ]  28.7% (used 582833 bytes from 2031616 bytes)
 
 # ESP32C3_NODEMCU_ST7789
 

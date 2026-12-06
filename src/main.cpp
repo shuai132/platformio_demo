@@ -293,17 +293,34 @@ void setup() {
 #endif
 #ifdef AQUARIUM_WASM_M5
   if (dmaPixels) {
-    useWasm = startWasmRenderer() && benchmarkWasmRenderer(pixels, presentM5Frame);
+    useWasm = startWasmRenderer();
   } else {
-    Serial.println("WASM benchmark requires the M5 DMA buffer");
+    Serial.println("WASM renderer requires the M5 DMA buffer");
   }
-  Serial.println(useWasm ? "Renderer: WASM" : "Renderer: native");
 #endif
   startAnimation(micros());
+#ifdef AQUARIUM_WASM_M5
+  Serial.println(useWasm ? "Renderer: WASM (send b to benchmark)" : "Renderer: native");
+#endif
   Serial.println("Aquarium ready");
 }
 
 void loop() {
+#ifdef AQUARIUM_WASM_M5
+  if (Serial.read() == 'b') {
+    if (useWasm) {
+      Serial.println("BENCH start");
+      useWasm = benchmarkWasmRenderer(pixels, presentM5Frame);
+      // The benchmark uses its own scene time. Resume the live scene where it paused.
+      lastFrame = micros();
+      fpsSampleStart = lastFrame;
+      fpsFrames = 0;
+      Serial.println(useWasm ? "Aquarium resumed (WASM)" : "Aquarium resumed (native)");
+    } else {
+      Serial.println("WASM benchmark unavailable");
+    }
+  }
+#endif
   updateAnimation(micros());
   delay(1);
 }

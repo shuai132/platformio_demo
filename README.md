@@ -59,7 +59,7 @@ pio run -e M5STICK_PLUS2
 pio run -e M5STICK_PLUS2 -t upload
 ```
 
-WASM 绘制实验使用独立的 `M5STICK_PLUS2_WASM` 环境。构建需要 Zig，启动后会通过串口输出原生绘制与 wasm3 绘制的对比结果。使用方法和实测数据见 [M5 WASM 测试报告](tools/aquarium-wasm/TEST_REPORT.md)。
+WASM 绘制实验使用独立的 `M5STICK_PLUS2_WASM` 环境。构建需要 Zig，启动后直接播放 WASM 动画。通过串口发送 `b` 可以运行基准并获取原生与 WASM 绘制的对比结果。使用方法和实测数据见 [M5 WASM 测试报告](tools/aquarium-wasm/TEST_REPORT.md)。
 
 ## ESP32-C3 NodeMCU + 1.3 英寸 ST7789
 

@@ -24,6 +24,8 @@ WASM 的平均绘制耗时约为原生的 **39.2 倍**，占 WASM 帧时间约 *
 
 WASM 模块为 124,411 字节，线性内存为 128 KiB。设备报告的可用 PSRAM 从初始化前的 2,095,103 字节降到首帧之后的 1,678,231 字节。WASM 实验固件的 Flash 用量为 582,637 字节，比原生环境增加 201,452 字节。48 KiB 的 Arduino 任务栈在这轮测试中的最小剩余空间为 41,852 字节。
 
+改为手动触发基准后，实机从复位释放到首帧提交约 2.7 秒。串口发送 `b` 后复测 96 帧，原生为 57.706 FPS，WASM 为 1.524 FPS，WASM 平均绘制耗时为 650.954 ms。12 个对照帧仍逐像素相同，基准结束后继续播放 WASM 动画。
+
 ## ESP32 适配
 
 首次启动遇到了线性内存分配失败。将大块分配放进 M5 的 PSRAM 后，原始 wasm3 调度在 Xtensa 上又触发了任务栈溢出。实验环境给固定版本的 wasm3 0.5.0 加了循环式指令调度，保留 WASM 的函数调用与循环嵌套，并在编译绘制模块时关闭函数内联。表中的数据适用于这套配置。[wasm3 的硬件说明](https://github.com/wasm3/wasm3/blob/main/docs/Hardware.md)
@@ -37,4 +39,4 @@ pio run -e M5STICK_PLUS2_WASM -t upload
 pio device monitor -e M5STICK_PLUS2_WASM
 ```
 
-打开串口后复位设备，等候 `BENCH complete`。两轮计时及画面对照约需 75 秒，之后固件继续播放 WASM 动画。日常使用可通过 `pio run -e M5STICK_PLUS2 -t upload` 切回原生固件。
+打开串口，等设备开始播放鱼缸动画，再发送 `b`。基准会暂时接管屏幕，原生轮次以约 12.8 倍动画速度预览固定样本。两轮计时及画面对照约需 75 秒。串口输出 `BENCH complete` 后，实时动画从暂停处恢复。日常使用可通过 `pio run -e M5STICK_PLUS2 -t upload` 切回原生固件。
