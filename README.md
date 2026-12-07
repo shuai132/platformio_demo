@@ -50,6 +50,14 @@ void draw(float seconds) {
 
 使用双参数入口 `aquarium::renderFrame(pixels, seconds)` 会自动安排鱼钩事件：首次在第 18 秒触发，之后每隔 57 秒触发。三参数入口由应用控制事件，传入默认构造的 `Events` 即可关闭定时鱼钩。两种入口都支持跳帧。M1s Dock Linux 的启动和烧录方式见[板级说明](boards/m1s_dock/linux/README.md)。
 
+## 手机网页
+
+本地预览时，在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1`，再用浏览器访问 `http://127.0.0.1:8000/tools/aquarium-web/`。
+
+画面默认以 1.5 英寸对角线居中显示。按住鱼缸可拖动位置。轻点屏幕打开设置，可切换 1.3 英寸、调整尺寸、恢复居中，或用直尺对齐 3 厘米刻度校准实际大小。点「完成」后页面只显示鱼缸和纯黑背景。网页复用 [JavaScript 鱼缸场景](tools/aquarium-script-scene/full_scene.js)，无需安装依赖即可运行。
+
+GitHub Pages 使用独立的 `gh-pages` 分支，鱼缸发布在 [`/fish/`](https://shuai132.github.io/platformio_demo/fish/)。更新网页时，从鱼缸源码分支运行 `python3 tools/aquarium-web/build_pages.py <发布分支的工作目录>`，再提交并推送发布分支的 `fish/` 目录。
+
 ## M5StickC Plus2
 
 使用内置 240×135 屏幕，SPI 时钟为 80 MHz。DMA 发送上一帧时可以绘制下一帧。默认使用放大约 25% 的近景，开机后的前 10 秒在右上角显示 FPS。按侧面 B 键切换近景和全景。按正面的 A 键或短促地晃一下设备，可以立即触发鱼钩。

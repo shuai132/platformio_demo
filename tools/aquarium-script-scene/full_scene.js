@@ -1,6 +1,7 @@
 "use strict";
 
-const W = 240, H = 135, sceneW = 280, sceneH = 240;
+const {width: W = 240, height: H = 135} = globalThis.aquariumFrameSize || {};
+const sceneW = 280, sceneH = 240;
 const {abs, ceil, cos, floor, fround, min, max, sin, sqrt, trunc, imul} = Math;
 const pi = fround(Math.PI);
 const origin = [0, 0];
