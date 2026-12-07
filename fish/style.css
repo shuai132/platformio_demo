@@ -1,0 +1,124 @@
+:root {
+  color-scheme: dark;
+  background: #000;
+  color: #f5f5f5;
+  font: 100%/1.5 system-ui, sans-serif;
+  --screen-side: 102px;
+  --ruler-width: 113px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+button, input { font: inherit; }
+
+.aquarium {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  block-size: 100vh;
+  block-size: 100dvh;
+}
+
+.stage {
+  position: relative;
+  container-type: size;
+  padding: 0;
+  border: 0;
+  background: #000;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stage:focus-visible { outline-offset: -4px; }
+
+canvas {
+  position: absolute;
+  top: var(--position-y, 50%);
+  left: var(--position-x, 50%);
+  transform: translate(calc(-1 * var(--position-x, 50%)), calc(-1 * var(--position-y, 50%)));
+  display: block;
+  inline-size: min(var(--screen-side), 100%, 100vh);
+  inline-size: min(var(--screen-side), 100cqmin);
+  block-size: auto;
+  image-rendering: pixelated;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+canvas:active { cursor: grabbing; }
+
+.settings {
+  max-block-size: 65vh;
+  max-block-size: 65dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block-start: 1px solid #2b2b2b;
+  padding: 12px max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: #000;
+}
+
+.settings-inner { max-inline-size: 26rem; margin-inline: auto; }
+
+header, .settings-actions, .size-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+h1 { margin: 0; font-size: 1.125rem; font-weight: 650; }
+
+.settings button {
+  min-block-size: 44px;
+  padding: 0 14px;
+  border: 1px solid #3a3a3a;
+  border-radius: 8px;
+  background: #000;
+  color: inherit;
+  cursor: pointer;
+}
+
+.settings-actions { gap: 4px; }
+.settings-actions button { border-color: transparent; }
+
+.presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 10px 14px;
+}
+
+.presets button[aria-pressed="true"] {
+  border-color: #f5f5f5;
+  background: #f5f5f5;
+  color: #000;
+}
+
+.size-label output { color: #c2c2c2; font-variant-numeric: tabular-nums; }
+
+input[type="range"] {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 44px;
+  margin: 0;
+  accent-color: #f5f5f5;
+  cursor: pointer;
+}
+
+details { border-block-start: 1px solid #2b2b2b; }
+
+summary {
+  padding-block: 11px;
+  min-block-size: 44px;
+  cursor: pointer;
+}
+
+.calibration-label { display: block; color: #c2c2c2; font-size: 0.9375rem; }
+
+.ruler {
+  inline-size: var(--ruler-width);
+  block-size: 12px;
+  margin: 12px auto 0;
+  border-inline: 1px solid;
+  border-block-end: 1px solid;
+}
