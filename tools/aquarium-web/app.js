@@ -4,40 +4,45 @@
   const stage = document.querySelector('.stage');
   const canvas = stage.querySelector('canvas');
   const settings = document.querySelector('#settings');
-  const presets = settings.querySelectorAll('[data-inches]');
+  const presets = settings.querySelectorAll('[data-mm]');
   const center = settings.querySelector('.center');
   const done = settings.querySelector('.done');
-  const diagonal = settings.querySelector('#diagonal');
+  const sideLength = settings.querySelector('#side-length');
   const size = settings.querySelector('output');
   const calibration = settings.querySelector('#calibration');
   const storageKey = 'aquarium-display-settings';
+  const millimetersPerInch = 25.4;
 
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (Number.isFinite(saved?.inches)) diagonal.valueAsNumber = saved.inches;
+    if (Number.isFinite(saved?.sideMm)) {
+      sideLength.valueAsNumber = saved.sideMm;
+    } else if (Number.isFinite(saved?.inches)) {
+      const correctedPresets = {1.5: 30, 1.3: 25.4};
+      sideLength.valueAsNumber = correctedPresets[saved.inches] ?? saved.inches * millimetersPerInch / Math.SQRT2;
+    }
     if (Number.isFinite(saved?.pixelsPerInch)) calibration.valueAsNumber = saved.pixelsPerInch;
   } catch {
     // The page can run without browser storage.
   }
 
   function updateSize() {
-    const inches = diagonal.valueAsNumber;
-    const pixelsPerInch = calibration.valueAsNumber;
-    const side = inches * pixelsPerInch / Math.SQRT2;
-    document.documentElement.style.setProperty('--screen-side', `${side}px`);
-    document.documentElement.style.setProperty('--ruler-width', `${30 * pixelsPerInch / 25.4}px`);
-    size.value = `${inches.toFixed(2)} 英寸`;
-    diagonal.setAttribute('aria-valuetext', size.value);
+    const sideMm = sideLength.valueAsNumber;
+    const pixelsPerMm = calibration.valueAsNumber / millimetersPerInch;
+    document.documentElement.style.setProperty('--screen-side', `${sideMm * pixelsPerMm}px`);
+    document.documentElement.style.setProperty('--ruler-width', `${30 * pixelsPerMm}px`);
+    size.value = `${sideLength.value} mm`;
+    sideLength.setAttribute('aria-valuetext', size.value);
 
     for (const preset of presets) {
-      preset.setAttribute('aria-pressed', Number(preset.dataset.inches) === inches);
+      preset.setAttribute('aria-pressed', Number(preset.dataset.mm) === sideMm);
     }
   }
 
   function saveSize() {
     try {
       localStorage.setItem(storageKey, JSON.stringify({
-        inches: diagonal.valueAsNumber,
+        sideMm: sideLength.valueAsNumber,
         pixelsPerInch: calibration.valueAsNumber,
       }));
     } catch {
@@ -107,13 +112,13 @@
 
   for (const preset of presets) {
     preset.addEventListener('click', () => {
-      diagonal.value = preset.dataset.inches;
+      sideLength.value = preset.dataset.mm;
       updateSize();
       saveSize();
     });
   }
 
-  for (const range of [diagonal, calibration]) {
+  for (const range of [sideLength, calibration]) {
     range.addEventListener('input', updateSize);
     range.addEventListener('change', saveSize);
   }

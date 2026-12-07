@@ -54,7 +54,7 @@ void draw(float seconds) {
 
 本地预览时，在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1`，再用浏览器访问 `http://127.0.0.1:8000/tools/aquarium-web/`。
 
-画面默认以 1.5 英寸对角线居中显示。按住鱼缸可拖动位置。轻点屏幕打开设置，可切换 1.3 英寸、调整尺寸、恢复居中，或用直尺对齐 3 厘米刻度校准实际大小。点「完成」后页面只显示鱼缸和纯黑背景。网页复用 [JavaScript 鱼缸场景](tools/aquarium-script-scene/full_scene.js)，无需安装依赖即可运行。
+方形画面默认以 30 mm 边长居中显示。按住鱼缸可拖动位置。轻点屏幕打开设置，可切换到 25.4 mm 边长、调整尺寸、恢复居中，或用直尺对齐 30 mm 刻度校准实际大小。点「完成」后页面只显示鱼缸和纯黑背景。网页复用 [JavaScript 鱼缸场景](tools/aquarium-script-scene/full_scene.js)，无需安装依赖即可运行。
 
 GitHub Pages 使用独立的 `gh-pages` 分支，鱼缸发布在 [`/fish/`](https://shuai132.github.io/platformio_demo/fish/)。更新网页时，从鱼缸源码分支运行 `python3 tools/aquarium-web/build_pages.py <发布分支的工作目录>`，再提交并推送发布分支的 `fish/` 目录。
 
